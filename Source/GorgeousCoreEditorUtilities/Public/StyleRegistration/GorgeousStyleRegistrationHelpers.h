@@ -74,10 +74,12 @@ namespace GorgeousStyleRegistration
 	 */
 	FORCEINLINE void MapParentClassBrushes(const TSharedPtr<FSlateStyleSet>& Style, const FString& ClassName, const FString& ParentClassName)
 	{
+		// Each style set owns its file brushes, including copies of the parent class brushes.
+		const ISlateStyle& AppStyle = FAppStyle::Get();
 		Style->Set(*FString::Printf(TEXT("ClassIcon.%s"), *ClassName),
-			const_cast<FSlateBrush*>(FAppStyle::Get().GetBrush(*FString::Printf(TEXT("ClassIcon.%s"), *ParentClassName))));
+			new FSlateBrush(*AppStyle.GetBrush(*FString::Printf(TEXT("ClassIcon.%s"), *ParentClassName))));
 		Style->Set(*FString::Printf(TEXT("ClassThumbnail.%s"), *ClassName),
-			const_cast<FSlateBrush*>(FAppStyle::Get().GetBrush(*FString::Printf(TEXT("ClassThumbnail.%s"), *ParentClassName))));
+			new FSlateBrush(*AppStyle.GetBrush(*FString::Printf(TEXT("ClassThumbnail.%s"), *ParentClassName))));
 	};
 
 	/**

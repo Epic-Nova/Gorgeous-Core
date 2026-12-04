@@ -11,16 +11,19 @@
 #include "GorgeousCoreEditorUtilitiesModule.h"
 
 //<=============================--- Includes ---=============================>
-//<--------------------------=== Engine Includes ===------------------------->
-#include "Editor.h"
-#include "MessageLogModule.h"
-#include "Logging/MessageLog.h"
-#include "Subsystems/AssetEditorSubsystem.h"
 //<--------------------------=== Module Includes ===------------------------->
 #include "GorgeousCoreUtilitiesMinimalShared.h"
 #include "GorgeousLoggingDeveloperSettings.h"
 #include "ExtensionResourceGuard/GorgeousExtensionResourceGuard.h"
+//<--------------------------=== Engine Includes ===------------------------->
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "CoreGlobals.h"
+#include "Editor.h"
+#include "Logging/MessageLog.h"
+#include "MessageLogModule.h"
+#include "Misc/CoreDelegates.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "UObject/UObjectBase.h"
 //<-------------------------------------------------------------------------->
 
 //=============================================================================
@@ -77,6 +80,11 @@ static void ShowMissingAssetNotification()
 
 static void EmitGorgeousLogEntry(const FGorgeousLogEntry& Entry, bool bForce)
 {
+	if (IsEngineExitRequested() || !UObjectInitialized())
+	{
+		return;
+	}
+
 	const UGorgeousLoggingDeveloperSettings* Settings = GetDefault<UGorgeousLoggingDeveloperSettings>();
 	if (!Settings)
 	{
@@ -166,9 +174,8 @@ void FGorgeousCoreEditorUtilitiesModule::GorgeousStartupModule()
 	{
 		EmitGorgeousLogEntry(Entry, false);
 	});
+	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FGorgeousCoreEditorUtilitiesModule::UnbindLogEntry);
 
-
-	
 	// Reconcile plugin dependencies: remove stale ones from removed content
 	// packs and add any missing ones for active guards.
 	// Defer until the Asset Registry has finished its initial scan —
@@ -191,12 +198,9 @@ void FGorgeousCoreEditorUtilitiesModule::GorgeousStartupModule()
 
 void FGorgeousCoreEditorUtilitiesModule::GorgeousShutdownModule()
 {
-	if (LogEntryHandle.IsValid())
-	{
-		GetGorgeousLogEntryDelegate().Remove(LogEntryHandle);
-		LogEntryHandle.Reset();
-	}
-	
+	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
+	UnbindLogEntry();
+
 	if (!RegisteredLogListingName.IsNone() && FModuleManager::Get().IsModuleLoaded("MessageLog"))
 	{
 		if (FMessageLogModule* MessageLogModule = FModuleManager::GetModulePtr<FMessageLogModule>("MessageLog"))
@@ -204,6 +208,15 @@ void FGorgeousCoreEditorUtilitiesModule::GorgeousShutdownModule()
 			MessageLogModule->UnregisterLogListing(RegisteredLogListingName);
 		}
 		RegisteredLogListingName = NAME_None;
+	}
+}
+
+void FGorgeousCoreEditorUtilitiesModule::UnbindLogEntry()
+{
+	if (LogEntryHandle.IsValid())
+	{
+		GetGorgeousLogEntryDelegate().Remove(LogEntryHandle);
+		LogEntryHandle.Reset();
 	}
 }
 

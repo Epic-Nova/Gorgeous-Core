@@ -10,6 +10,12 @@
 <==========================================================================*/
 #include "ConditionalObjectChoosers/GorgeousConditionalObjectChooser.h"
 
+//<=============================--- Includes ---=============================>
+//<--------------------------=== Engine Includes ===------------------------->
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
+//<-------------------------------------------------------------------------->
+
 //=============================================================================
 // Helpers
 //=============================================================================
@@ -85,6 +91,28 @@ UGorgeousObjectVariable* UGorgeousConditionalObjectChooser::DecideCondition() co
 	}
 
 	return nullptr;
+}
+
+int32 UGorgeousConditionalObjectChooser::EvaluateConditionIndex(const FGorgeousConditionContext& Context) const
+{
+	if (Conditions.IsEmpty() || !IsValid(ConditionCheck) || IsLikelyPlaceholder(ConditionCheck))
+	{
+		return INDEX_NONE;
+	}
+
+	// Legacy Blueprint checks may write to their condition instance during evaluation.
+	FObjectDuplicationParameters Duplication(ConditionCheck.Get(), GetTransientPackage());
+	Duplication.FlagMask &= ~(RF_Public | RF_Standalone | RF_Transactional);
+	Duplication.ApplyFlags = RF_Transient;
+	const TStrongObjectPtr<UGorgeousCondition> EvaluationCondition(Cast<UGorgeousCondition>(StaticDuplicateObjectEx(Duplication)));
+	if (!EvaluationCondition.IsValid())
+	{
+		return INDEX_NONE;
+	}
+
+	const int32 Index = EvaluationCondition->CheckConditionWithContext(Context);
+	const UGorgeousObjectVariable* Result = Conditions.IsValidIndex(Index) ? Conditions[Index].Get() : nullptr;
+	return IsValid(Result) && !IsLikelyPlaceholder(Result) ? Index : INDEX_NONE;
 }
 
 void UGorgeousConditionalObjectChooser::PostLoad()

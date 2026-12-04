@@ -99,21 +99,20 @@
 }
 
 /**
- * Macro to unregister all previously registered custom asset types from the Unreal Editor, which iterates through the list of registered asset type actions and unregisters each one, then clears the list.
+ * Releases the registered asset type actions and unregisters them while AssetTools is available.
  */
 #define UNREGISTER_GORGEOUS_ASSETS \
 { \
-	if (!FModuleManager::Get().IsModuleLoaded("AssetTools")) \
+	const TArray<TSharedPtr<IAssetTypeActions>> Actions = MoveTemp(GorgeousAssetRegistration::GRegisteredAssetTypeActions); \
+	if (FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools")) \
 	{ \
-		GorgeousAssetRegistration::GRegisteredAssetTypeActions.Reset(); \
-		return; \
-	} \
-	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get(); \
-	for (const TSharedPtr<IAssetTypeActions>& Action : GorgeousAssetRegistration::GRegisteredAssetTypeActions) \
-	{ \
-		if (Action.IsValid()) \
+		IAssetTools& AssetTools = AssetToolsModule->Get(); \
+		for (const TSharedPtr<IAssetTypeActions>& Action : Actions) \
 		{ \
-			UNREGISTER_GORGEOUS_ASSET(Action.ToSharedRef()); \
+			if (Action.IsValid()) \
+			{ \
+				AssetTools.UnregisterAssetTypeActions(Action.ToSharedRef()); \
+			} \
 		} \
 	} \
 }

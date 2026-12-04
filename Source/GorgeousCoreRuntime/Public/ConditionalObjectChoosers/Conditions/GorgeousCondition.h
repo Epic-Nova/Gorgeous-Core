@@ -33,12 +33,13 @@
 */
 UCLASS(Blueprintable, BlueprintType, EditInlineNew,
 	meta = (
+		ShowWorldContextPin,
 		DocumentationOverview  = "https://gorgeous.simsalabim.studio/docs/gorgeous-core/Runtime/ConditionalObjectChoosers/Conditions/Overview",
 		DocumentationAPI = "https://gorgeous.simsalabim.studio/docs/gorgeous-core/Runtime/ConditionalObjectChoosers/Conditions/GorgeousCondition",
 		DocumentationExamples = "https://gorgeous.simsalabim.studio/docs/gorgeous-core/Runtime/ConditionalObjectChoosers/Conditions/Examples/"
 		)
 )
-class UGorgeousCondition : public UObject
+class GORGEOUSCORERUNTIME_API UGorgeousCondition : public UObject
 {
 	GENERATED_BODY()
 
@@ -53,6 +54,15 @@ public:
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Gorgeous Condition")
 	uint8 CheckCondition();
+
+	/**
+	 * Selects an index using the supplied evaluation inputs. The default calls CheckCondition.
+	 *
+	 * @param Context Inputs and world context for this evaluation. Treat referenced objects as read-only.
+	 * @return The result index, or INDEX_NONE when the condition cannot select a result.
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Gorgeous Condition")
+	int32 CheckConditionWithContext(const FGorgeousConditionContext& Context);
 	//<------------------------------------------------------------------------->
 #pragma endregion Blueprint Functions
 

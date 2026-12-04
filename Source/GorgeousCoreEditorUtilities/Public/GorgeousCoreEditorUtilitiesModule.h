@@ -75,10 +75,17 @@ public:
 	//<------------------------------------------------------------------------->
 
 
-	//<============================--- Variables ---============================>
+	//<============================--- Callbacks ---============================>
 private:
 
-	// The delegate handle for the Gorgeous log entry delegate, used to unregister the delegate on module shutdown.
+	// Detaches the editor Message Log sink before the engine tears down editor services.
+	void UnbindLogEntry();
+	//<------------------------------------------------------------------------->
+
+
+	//<============================--- Variables ---============================>
+
+	// The delegate handle for the editor Message Log sink.
 	FDelegateHandle LogEntryHandle;
 
 	// The name of the registered message log listing for Gorgeous log entries, used to unregister the listing on module shutdown.

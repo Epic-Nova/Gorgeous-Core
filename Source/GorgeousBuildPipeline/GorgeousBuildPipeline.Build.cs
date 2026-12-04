@@ -521,6 +521,9 @@ public abstract class GorgeousModuleRules : ModuleRules
 		catch (Exception) { /* Fail silently */ }
 	}
 
+	/// <summary>Writes the definition report for modules using the previous method name.</summary>
+	protected void WriteDefinitionDebugReport() => DumpMacroDebug();
+
 	/// <summary>
 	/// Generic helper for modules to scan a directory and format the results into macros.
 	/// e.g. InjectCustomMacros(..., "*AdapterPack_*.cpp", name => $"GORGEOUS_INVENTORY_ADAPTER_{name}")

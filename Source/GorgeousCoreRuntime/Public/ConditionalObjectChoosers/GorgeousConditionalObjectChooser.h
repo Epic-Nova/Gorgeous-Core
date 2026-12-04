@@ -69,6 +69,15 @@ public:
 	UGorgeousObjectVariable* DecideCondition() const;
 
 	/**
+	 * Evaluates a transient copy of the condition and resolves an existing result slot.
+	 *
+	 * @param Context Inputs and world context to pass to the condition.
+	 * @return A valid index into Conditions, or INDEX_NONE when no valid result is selected.
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Gorgeous Conditional Object Chooser")
+	int32 EvaluateConditionIndex(const FGorgeousConditionContext& Context) const;
+
+	/**
 	 * Removes invalid or placeholder references from the condition check and conditions array.
 	 * Safe to call from editor utility or construction scripts to repair corrupted assets.
 	 */
