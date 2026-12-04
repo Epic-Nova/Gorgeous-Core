@@ -746,6 +746,9 @@ public abstract class GorgeousModuleRules : ModuleRules
 		TryWriteAllLines(path, new[] { contents });
 	}
 
+	/// <summary>Writes the definition report for modules using the earlier method name.</summary>
+	protected void DumpMacroDebug() => WriteDefinitionDebugReport();
+
 	/// <summary>
 	/// Applies the StructUtils module dependency only while the engine still exposes
 	/// InstancedStruct through the legacy StructUtils plugin. UE 5.6 moved the

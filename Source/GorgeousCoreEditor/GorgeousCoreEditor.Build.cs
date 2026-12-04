@@ -22,6 +22,12 @@ public class GorgeousCoreEditor : GorgeousModuleRules
         });
         PublicDependencyModuleNames.Add("FunctionalTesting");
 
+        AddPublicDependency(new[] { "PropertyEditor", "Slate", "SlateCore", "UnrealEd" });
+        PrivateDependencyModuleNames.Remove("PropertyEditor");
+        PrivateDependencyModuleNames.Remove("Slate");
+        PrivateDependencyModuleNames.Remove("SlateCore");
+        PrivateDependencyModuleNames.Remove("UnrealEd");
+
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         SharedPCHHeaderFile = "../GorgeousCoreRuntimeUtilities/Public/GorgeousCoreRuntimeSharedPCH.h";
         PrivatePCHHeaderFile = SharedPCHHeaderFile;

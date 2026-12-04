@@ -11,10 +11,40 @@
 #pragma once
 
 //<=============================--- Includes ---=============================>
+//<--------------------------=== Engine Includes ===------------------------->
+#include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
 //--------------=== Third Party & Miscellaneous Includes ===-----------------
 #include "GameplayTagContainer.h"
 #include "GorgeousConditionalObjectChooserTypes.generated.h"
 //<-------------------------------------------------------------------------->
+
+//<===========--- Forward Declarations ---===========>
+class UGorgeousObjectVariable;
+//<-------------------------------------------------->
+
+/** Supplies per-evaluation inputs for a chooser condition. */
+USTRUCT(BlueprintType)
+struct GORGEOUSCORERUNTIME_API FGorgeousConditionContext
+{
+	GENERATED_BODY()
+
+	// An explicit object whose world the condition can query.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Gorgeous Condition")
+	TObjectPtr<UObject> WorldContextObject = nullptr;
+
+	// Caller-supplied object inputs in evaluation order.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Gorgeous Condition")
+	TArray<TObjectPtr<UObject>> ContextObjects;
+
+	// Caller-supplied object variables in evaluation order.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Gorgeous Condition")
+	TArray<TObjectPtr<UGorgeousObjectVariable>> ObjectVariables;
+
+	// Gameplay tags available to context-aware conditions.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Gorgeous Condition")
+	FGameplayTagContainer GameplayTags;
+};
 
 /**
  * Enumeration defining modes for conditional object choosers.

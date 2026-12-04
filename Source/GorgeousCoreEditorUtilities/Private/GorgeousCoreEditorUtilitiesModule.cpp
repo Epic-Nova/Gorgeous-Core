@@ -23,13 +23,16 @@
 #include "Logging/MessageLog.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "CoreGlobals.h"
 #include "GameplayTagsManager.h"
 #include "GameplayTagsModule.h"
 #include "GameplayTagsSettings.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "SourceCodeNavigation.h"
+#include "UObject/UObjectBase.h"
 //<-------------------------------------------------------------------------->
 
 //=============================================================================
@@ -197,6 +200,11 @@ static void ShowMissingAssetNotification()
 
 static void EmitGorgeousLogEntry(const FGorgeousLogEntry& Entry, bool bForce)
 {
+	if (IsEngineExitRequested() || !UObjectInitialized())
+	{
+		return;
+	}
+
 	const UGorgeousLoggingDeveloperSettings* Settings = GetDefault<UGorgeousLoggingDeveloperSettings>();
 	if (!Settings)
 	{
@@ -339,7 +347,7 @@ void FGorgeousCoreEditorUtilitiesModule::GorgeousStartupModule()
             if (bAcceptLogEntries) PendingLogEntries.Add(Entry);
         }
     });
-
+    FCoreDelegates::OnEnginePreExit.AddRaw(this, &FGorgeousCoreEditorUtilitiesModule::UnbindLogEntry);
 
 	
 	// Reconcile plugin dependencies: remove stale ones from removed content
@@ -364,19 +372,12 @@ void FGorgeousCoreEditorUtilitiesModule::GorgeousStartupModule()
 
 void FGorgeousCoreEditorUtilitiesModule::GorgeousShutdownModule()
 {
+    FCoreDelegates::OnEnginePreExit.RemoveAll(this);
+    UnbindLogEntry();
+
     FEditorDelegates::BeginPIE.Remove(ClearLogOnBeginPIEHandle);
     ClearLogOnBeginPIEHandle.Reset();
 
-    {
-        FScopeLock Lock(&PendingLogLock);
-        bAcceptLogEntries = false;
-        PendingLogEntries.Reset();
-    }
-    if (PendingLogTicker.IsValid())
-    {
-        FTSTicker::GetCoreTicker().RemoveTicker(PendingLogTicker);
-        PendingLogTicker.Reset();
-    }
     if (LoggingTagTreeChangedHandle.IsValid())
     {
         IGameplayTagsModule::OnGameplayTagTreeChanged.Remove(LoggingTagTreeChangedHandle);
@@ -384,12 +385,6 @@ void FGorgeousCoreEditorUtilitiesModule::GorgeousShutdownModule()
     }
     LoggingDescriptionCache.Reset();
 
-	if (LogEntryHandle.IsValid())
-	{
-		GetGorgeousLogEntryDelegate().Remove(LogEntryHandle);
-		LogEntryHandle.Reset();
-	}
-	
 	if (!RegisteredLogListingName.IsNone() && FModuleManager::Get().IsModuleLoaded("MessageLog"))
 	{
 		if (FMessageLogModule* MessageLogModule = FModuleManager::GetModulePtr<FMessageLogModule>("MessageLog"))
@@ -398,6 +393,26 @@ void FGorgeousCoreEditorUtilitiesModule::GorgeousShutdownModule()
 		}
 		RegisteredLogListingName = NAME_None;
 	}
+}
+
+void FGorgeousCoreEditorUtilitiesModule::UnbindLogEntry()
+{
+    {
+        FScopeLock Lock(&PendingLogLock);
+        bAcceptLogEntries = false;
+        PendingLogEntries.Reset();
+    }
+
+    if (LogEntryHandle.IsValid())
+    {
+        GetGorgeousLogEntryDelegate().Remove(LogEntryHandle);
+        LogEntryHandle.Reset();
+    }
+    if (PendingLogTicker.IsValid())
+    {
+        FTSTicker::GetCoreTicker().RemoveTicker(PendingLogTicker);
+        PendingLogTicker.Reset();
+    }
 }
 
 IMPLEMENT_MODULE(FGorgeousCoreEditorUtilitiesModule, GorgeousCoreEditorUtilities)
