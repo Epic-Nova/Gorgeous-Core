@@ -14,7 +14,7 @@
 //<--------------------------=== Module Includes ===------------------------->
 #include "GorgeousCoreRuntimeUtilitiesEnums.h"
 //<--------------------------=== Engine Includes ===------------------------->
-#include "Engine/DeveloperSettings.h"
+#include "ModuleCore/GorgeousCoreDeveloperSettings.h"
 //--------------=== Third Party & Miscellaneous Includes ===-----------------
 #include "GorgeousLoggingDeveloperSettings.generated.h"
 //<-------------------------------------------------------------------------->
@@ -38,20 +38,21 @@ class UUserWidget;
 */
 UCLASS(Config = Game, DefaultConfig, DisplayName = "Core ↪ Logging",
 	meta = (
-		DocumentationOverview  = "https://gorgeous.simsalabim.studio/docs/gorgeous-core/Runtime/ModuleCore/Overview",
-		DocumentationAPI = "https://gorgeous.simsalabim.studio/docs/gorgeous-core/Runtime/ModuleCore/GorgeousLoggingDeveloperSettings",
-		DocumentationExamples = "https://gorgeous.simsalabim.studio/docs/gorgeous-core/Runtime/ModuleCore/Examples/"
+		DocumentationOverview  = "https://gorgeous.simsalabim.studio/docs/gorgeous-core/Runtime/ModuleCore/Overview/",
+		DocumentationAPI = "https://gorgeous.simsalabim.studio/docs/gorgeous-core/RuntimeUtilities/LoggingSetup/#logging-settings",
+		DocumentationExamples = "https://gorgeous.simsalabim.studio/docs/gorgeous-core/Runtime/ModuleCore/Overview/"
 		)
 )
-class GORGEOUSCORERUNTIME_API UGorgeousLoggingDeveloperSettings : public UDeveloperSettings
+class GORGEOUSCORERUNTIME_API UGorgeousLoggingDeveloperSettings : public UGorgeousCoreDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
 	UGorgeousLoggingDeveloperSettings();
+	virtual void PostInitProperties() override;
 
 #if WITH_EDITOR
-	virtual FName GetCategoryName() const override { return TEXT("Gorgeous Things"); }
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
 	virtual FName GetSectionName() const override { return TEXT("Core|Logging"); }
 	virtual FText GetSectionText() const override { return NSLOCTEXT("GorgeousLogging", "SectionName", "Core ↪ Logging"); }
 	virtual FText GetSectionDescription() const override { return NSLOCTEXT("GorgeousLogging", "SectionDescription", "Configure logging outputs, message log routing, and in-game log widgets."); }
@@ -77,11 +78,20 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = "Output")
 	bool bShowOnScreen;
 
-	/** Shows an in-game logging widget. */ //@TODO: I like the idea of the in game wlog widget class, but maybe this property should be for if logs should show in game at all
+	/** Shows a bounded in-game log panel for each local game instance. */
 	UPROPERTY(EditAnywhere, Config, Category = "In-Game", meta = (EditCondition = "bShowOnScreen", EditConditionHides))
 	bool bShowInGame;
 
-	// Widget class used for the in-game logging panel.
-	UPROPERTY(EditAnywhere, Config, Category = "In-Game", meta = (EditCondition = "bShowInGame", EditConditionHides))
+	// Optional widget implementing GorgeousLogWidgetReceiver. Empty uses the native panel.
+	UPROPERTY(EditAnywhere, Config, Category = "In-Game", meta = (EditCondition = "bShowInGame", EditConditionHides, MustImplement = "/Script/GorgeousCoreRuntime.GorgeousLogWidgetReceiver"))
 	TSoftClassPtr<class UUserWidget> InGameLogWidgetClass;
+
+	/** Custom Insight chart types mapped to widgets implementing the Insight chart interface. */
+	UPROPERTY(EditAnywhere, Config, Category = "Display", meta = (DisplayName = "Insight Chart Registry"))
+	TMap<FName, TSoftClassPtr<UUserWidget>> RegisteredUMGCharts;
+
+private:
+	/** Prevents an intentionally cleared registry from reloading the legacy INI value. */
+	UPROPERTY(Config)
+	bool bUseLegacyInsightChartRegistry = true;
 };

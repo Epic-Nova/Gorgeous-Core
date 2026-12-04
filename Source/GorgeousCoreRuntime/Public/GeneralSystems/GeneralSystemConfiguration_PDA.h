@@ -13,6 +13,8 @@
 //<=============================--- Includes ---=============================>
 //<--------------------------=== Module Includes ===------------------------->
 #include "GeneralSystems/GorgeousPrimaryDataAsset.h"
+#include "Helpers/Macros/GorgeousVersionHelperMacros.h"
+#include GORGEOUS_56_SWITCH("InstancedStruct.h", "StructUtils/InstancedStruct.h")
 //--------------=== Third Party & Miscellaneous Includes ===-----------------
 #include "GeneralSystemConfiguration_PDA.generated.h"
 //<-------------------------------------------------------------------------->
@@ -37,9 +39,9 @@ class UGorgeousGeneralSystemAction;
 //<------------------------------------------------------------->
 UCLASS(BlueprintType,
 	meta = (
-		DocumentationOverview  = "https://gorgeous.simsalabim.studio/docs/gorgeous-core/Runtime/GeneralSystems/Overview",
-		DocumentationAPI = "https://gorgeous.simsalabim.studio/docs/gorgeous-core/Runtime/GeneralSystems/GeneralSystemConfiguration_PDA",
-		DocumentationExamples = "https://gorgeous.simsalabim.studio/docs/gorgeous-core/Runtime/GeneralSystems/Examples/"
+		DocumentationOverview  = "https://gorgeous.simsalabim.studio/docs/gorgeous-core/Runtime/GeneralSystems/General/Overview/",
+		DocumentationAPI = "https://gorgeous.simsalabim.studio/docs/gorgeous-core/Runtime/GeneralSystems/General/Anatomy/#ugeneralsystemconfiguration_pda",
+		DocumentationExamples = "https://gorgeous.simsalabim.studio/docs/gorgeous-core/Runtime/GeneralSystems/General/Overview/"
 		)
 )
 class GORGEOUSCORERUNTIME_API UGeneralSystemConfiguration_PDA : public UGorgeousPrimaryDataAsset
@@ -49,6 +51,12 @@ class GORGEOUSCORERUNTIME_API UGeneralSystemConfiguration_PDA : public UGorgeous
 	//<============================--- Overrides ---============================>
 	#pragma region Overrides
 public:
+
+#if WITH_EDITOR
+    virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+    /** Refreshes the cooked requirement mirror; returns whether serialized data changed. */
+    bool RefreshRuntimeRequirements();
+#endif
 
     // Returns the primary asset type used for system configurations.
     virtual FPrimaryAssetType GetPrimaryAssetType() const override { return TEXT("GorgeousBlueprintSystems"); }
@@ -188,6 +196,10 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "General Core System Configuration", meta = (EditCondition = "!bIsCodeSystem", EditConditionHides))
     TSubclassOf<UGeneralSystem_AC> InteractorComponent;
 
+    /** Pick a struct to expose its editable fields in Core → Systems. These values are the asset defaults. */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Project Settings")
+    FInstancedStruct ProjectSettingsDefaults;
+
     // Marks systems implemented entirely in code and without generated system components.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "General Core System Configuration")
     bool bIsCodeSystem = false;
@@ -195,6 +207,14 @@ public:
     // Extensible lifecycle actions, patterned after Game Feature Actions.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Instanced, Category = "General Core System Configuration|Actions")
     TArray<TObjectPtr<UGorgeousGeneralSystemAction>> Actions;
+
+    /** Cooked mirror of runtime-capable plugin requirements. False means mandatory. */
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "General Core System Configuration|Requirements")
+    TMap<FName, bool> RuntimeRequiredPlugins;
+
+    /** Cooked mirror of system requirements. False means mandatory. */
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "General Core System Configuration|Requirements")
+    TMap<FName, bool> RuntimeRequiredSystems;
 
 private:
 	

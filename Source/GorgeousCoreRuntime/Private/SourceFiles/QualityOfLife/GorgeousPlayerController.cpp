@@ -1,3 +1,5 @@
+#include "HAL/PlatformTime.h"
+#include "Helpers/Macros/GorgeousLoggingHelperMacros.h"
 // Copyright (c) 2026 Simsalabim Studios (Nils Bergemann). All rights reserved.
 /*==========================================================================>
 |               Gorgeous Core - Core functionality provider                 |
@@ -21,6 +23,7 @@
 #include "GeneralSystems/StatsFoundation/GorgeousStatFoundationCheatManagerExtension.h"
 #include "GeneralSystems/InteractionFoundation/GorgeousInteractionFoundationCheatManagerExtension.h"
 #include "GeneralSystems/GorgeousPermissionCheatManagerExtension.h"
+#include "ObjectVariables/GorgeousRootNetworkStackSubsystem.h"
 //<--------------------------=== Engine Includes ===------------------------->
 #include "Net/UnrealNetwork.h"
 #include "Engine/LocalPlayer.h"
@@ -30,7 +33,6 @@
 #include "Framework/Application/SlateApplication.h"
 //<-------------------------------------------------------------------------->
 
-DEFINE_LOG_CATEGORY_STATIC(LogGorgeousPlayerController, Log, All);
 
 //=============================================================================
 // AGorgeousPlayerController Implementation
@@ -46,6 +48,14 @@ AGorgeousPlayerController::AGorgeousPlayerController()
 UE_QOL_DEFINE_HANDLE_AUTOREPLICATION_RPC(AGorgeousPlayerController)
 
 UE_QOL_DEFINE_BEGIN_PLAY_WITH_RELAY_AND_EXTRA(AGorgeousPlayerController,
+    if (HasAuthority() && bActivateNetworkingCapabilities)
+    {
+        // The public Default channel is joined once for this controller's lifetime.
+        // Named channels require explicit membership; no send may undo an unsubscribe.
+        if (auto* Stack=UGorgeousRootNetworkStackSubsystem::Get(GetWorld()))
+            Stack->SubscribeControllerToChannel(this,UGorgeousRootNetworkStackSubsystem::GetDefaultChannelName());
+    }
+    if (IsLocalController() && !HasAuthority()) Server_RequestGorgeousPermissionSnapshot();
 	if (CheatManager)
 	{
 		CheatManager->AddCheatManagerExtension(NewObject<UGorgeousStatFoundationCheatManagerExtension>(CheatManager));
@@ -125,6 +135,7 @@ int32 AGorgeousPlayerController::GetPlayerConnectionIndex_Implementation() const
 	return -1;
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
 void AGorgeousPlayerController::ResetAutomationRPCWitnessEntries()
 {
 	AutomationRPCWitnessEntries.Reset();
@@ -141,9 +152,11 @@ void AGorgeousPlayerController::RecordAutomationRPCWitness(const FName HandlerNa
 	Entry.TimestampSeconds = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 }
 
+#endif
+
 void AGorgeousPlayerController::Automation_ServerToClient(int32 Sequence, const FString& Stamp)
 {
-	UE_LOG(LogGorgeousPlayerController, Log, TEXT("[AutomationRPC] Server->Client handled on %s seq=%d stamp=%s"), *GetName(), Sequence, *Stamp);
+	GT_I_LOG(TEXT("GT.AutoReplication.Tests.RPC.ServerToClientHandled"), TEXT("[AutomationRPC] Server->Client handled on %s seq=%d stamp=%s"), *GetName(), Sequence, *Stamp);
 #if WITH_DEV_AUTOMATION_TESTS
 	RecordAutomationRPCWitness(TEXT("Automation_ServerToClient"), Sequence, Stamp);
 #endif
@@ -151,7 +164,7 @@ void AGorgeousPlayerController::Automation_ServerToClient(int32 Sequence, const 
 
 void AGorgeousPlayerController::Automation_ClientToServer(int32 Sequence, const FString& Stamp)
 {
-	UE_LOG(LogGorgeousPlayerController, Log, TEXT("[AutomationRPC] Client->Server handled on %s seq=%d stamp=%s"), *GetName(), Sequence, *Stamp);
+	GT_I_LOG(TEXT("GT.AutoReplication.Tests.RPC.ClientToServerHandled"), TEXT("[AutomationRPC] Client->Server handled on %s seq=%d stamp=%s"), *GetName(), Sequence, *Stamp);
 #if WITH_DEV_AUTOMATION_TESTS
 	RecordAutomationRPCWitness(TEXT("Automation_ClientToServer"), Sequence, Stamp);
 #endif
@@ -159,7 +172,7 @@ void AGorgeousPlayerController::Automation_ClientToServer(int32 Sequence, const 
 
 void AGorgeousPlayerController::Automation_Multicast(int32 Sequence, const FString& Stamp)
 {
-	UE_LOG(LogGorgeousPlayerController, Log, TEXT("[AutomationRPC] Multicast handled on %s seq=%d stamp=%s"), *GetName(), Sequence, *Stamp);
+	GT_I_LOG(TEXT("GT.AutoReplication.Tests.RPC.MulticastHandled"), TEXT("[AutomationRPC] Multicast handled on %s seq=%d stamp=%s"), *GetName(), Sequence, *Stamp);
 #if WITH_DEV_AUTOMATION_TESTS
 	RecordAutomationRPCWitness(TEXT("Automation_Multicast"), Sequence, Stamp);
 #endif
@@ -174,9 +187,7 @@ void AGorgeousPlayerController::Automation_HandleRPC_WithReturnOV(UInteger_SOV* 
 	{
 		ReturnValue->Value = TestInputInt * RPC_TRANSFORM_MULTIPLY + RPC_TRANSFORM_ADD;
 	}
-	UE_LOG(LogGorgeousPlayerController, Log,
-		TEXT("[AutomationRPC] Owner handler on %s: TestInputInt=%d -> ReturnOV.Value=%d seq=%d from=%s"),
-		*GetName(), TestInputInt, ReturnValue ? ReturnValue->Value : -1, Sequence, *Origin);
+	GT_I_LOG(TEXT("GT.AutoReplication.Tests.RPC.OwnerReturnHandled"), TEXT("[AutomationRPC] Owner handler on %s: TestInputInt=%d -> ReturnOV.Value=%d seq=%d from=%s"), *GetName(), TestInputInt, ReturnValue ? ReturnValue->Value : -1, Sequence, *Origin);
 #if WITH_DEV_AUTOMATION_TESTS
 	RecordAutomationRPCWitness(TEXT("Automation_HandleRPC_WithReturnOV"), Sequence,
 		FString::Printf(TEXT("Int=%d->OV=%d Str=%s From=%s"),
@@ -190,4 +201,59 @@ void AGorgeousPlayerController::Client_ReceiveSignal_Implementation(FGameplayTag
 	{
 		Storage->FireLocalSignal(Tag, Payload);
 	}
+}
+
+void AGorgeousPlayerController::Client_ReceiveGorgeousPermissionSnapshot_Implementation(const FGorgeousOwnerPermissionSnapshot& Snapshot)
+{
+    if (UGameInstance* Instance=GetGameInstance())
+        if (auto* Manager=Instance->GetSubsystem<UGorgeousPermissionManagerSubsystem>()) Manager->ApplyOwnerSnapshot(Snapshot,this);
+}
+void AGorgeousPlayerController::Server_RequestGorgeousPermissionSnapshot_Implementation()
+{
+    const double Now=FPlatformTime::Seconds(); if (Now-LastPermissionSnapshotRequestTime<0.25) return;
+    LastPermissionSnapshotRequestTime=Now;
+    if (UGameInstance* Instance=GetGameInstance())
+        if (auto* Manager=Instance->GetSubsystem<UGorgeousPermissionManagerSubsystem>()) Client_ReceiveGorgeousPermissionSnapshot(Manager->BuildOwnerSnapshot(this));
+}
+bool AGorgeousPlayerController::CanAdministerGorgeousPermissions_Implementation(APlayerState* TargetPlayer) const { return false; }
+void AGorgeousPlayerController::Client_GorgeousPermissionMutationResult_Implementation(bool bAccepted)
+{ bLastPermissionMutationAccepted=bAccepted; }
+void AGorgeousPlayerController::Server_RequestGorgeousPermissionMutation_Implementation(APlayerState* TargetPlayer,EGorgeousPermissionMutation Operation,const FString& Key,bool bAllow)
+{
+    const double Now=FPlatformTime::Seconds();
+    if (Now-LastPermissionMutationRequestTime<0.05) { Client_GorgeousPermissionMutationResult(false); return; }
+    LastPermissionMutationRequestTime=Now;
+    // Requester identity is this server-side owning controller, never a client argument.
+    if (!TargetPlayer || TargetPlayer->GetWorld()!=GetWorld() || Key.IsEmpty() || Key.Len()>256 || !CanAdministerGorgeousPermissions(TargetPlayer))
+    { Client_GorgeousPermissionMutationResult(false); return; }
+    auto* Manager=GetGameInstance() ? GetGameInstance()->GetSubsystem<UGorgeousPermissionManagerSubsystem>() : nullptr;
+    if (!Manager) { Client_GorgeousPermissionMutationResult(false); return; }
+    switch(Operation)
+    {
+        case EGorgeousPermissionMutation::GrantRole: Manager->GrantRole(TargetPlayer,FName(*Key)); break;
+        case EGorgeousPermissionMutation::RevokeRole: Manager->RevokeRole(TargetPlayer,FName(*Key)); break;
+        case EGorgeousPermissionMutation::GrantPermission: Manager->GrantPermission(TargetPlayer,Key,bAllow); break;
+        case EGorgeousPermissionMutation::RevokePermission: Manager->RevokePermission(TargetPlayer,Key); break;
+        default: Client_GorgeousPermissionMutationResult(false); return;
+    }
+    Client_GorgeousPermissionMutationResult(true);
+}
+
+void AGorgeousPlayerController::SetVisualDataGatheringConsent(bool bAccepted)
+{
+    if (!HasAuthority() && !IsLocalController()) return;
+    bVDGConsentDecisionMade=true;
+    bVDGConsentGranted=bAccepted;
+    if (!HasAuthority()) Server_SetVisualDataGatheringConsent(bAccepted);
+}
+void AGorgeousPlayerController::Server_SetVisualDataGatheringConsent_Implementation(bool bAccepted)
+{
+    // The actor's owning connection supplies the decision; no player identity is accepted.
+    bVDGConsentDecisionMade=true;
+    bVDGConsentGranted=bAccepted;
+}
+void AGorgeousPlayerController::ResetVisualDataGatheringConsent()
+{
+    SetVisualDataGatheringConsent(false);
+    bVDGConsentDecisionMade=false;
 }

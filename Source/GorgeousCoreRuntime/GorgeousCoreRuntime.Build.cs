@@ -38,19 +38,17 @@ public class GorgeousCoreRuntime : GorgeousModuleRules
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "GorgeousVault",
-            "FunctionalTesting", 
+
             "Niagara"
         });
 
-        PublicDependencyModuleNames.Add("DataRegistry");
+        PublicDependencyModuleNames.AddRange(new[] { "DataRegistry", "DeveloperSettings" });
 
         // Include the VaultLoader source files
         PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "..", "ThirdParty", "GorgeousVault", "Loader"));
         
         PublicDefinitions.Add("GORGEOUSCORE_WITH_PLUS=0");
 
-        // Automatically inject system macros dynamically via Reflection
-        InjectForeignPluginMacros();
 
         if (Target.Type == TargetType.Editor)
         {
@@ -63,17 +61,9 @@ public class GorgeousCoreRuntime : GorgeousModuleRules
             });
         }
 
-        // Gauntlet is only available for non-Editor program builds
-        bool bWithGauntlet = Target.Type == TargetType.Program;
-        if (bWithGauntlet)
-        {
-            PrivateDependencyModuleNames.Add("Gauntlet");
-            PublicDefinitions.Add("GORGEOUSCORE_WITH_GAUNTLET=1");
-        }
-        else
-        {
-            PublicDefinitions.Add("GORGEOUSCORE_WITH_GAUNTLET=0");
-        }
+        // Gauntlet is a runtime plugin with installed Game manifests in UE 5.8.
+        PublicDependencyModuleNames.Add("Gauntlet");
+        PublicDefinitions.Add("GORGEOUSCORE_WITH_GAUNTLET=1");
 
         // Iris support
         var bUseIrisSupport = true;
@@ -97,17 +87,6 @@ public class GorgeousCoreRuntime : GorgeousModuleRules
 
         PublicDefinitions.Add("GORGEOUSCORE_WITH_COG=0");
 
-        DumpMacroDebug();
-    }
-
-    private static string GetModuleDir([System.Runtime.CompilerServices.CallerFilePath] string filePath = "")
-    {
-        return Path.GetDirectoryName(filePath);
-    }
-
-    [GorgeousMacroProvider]
-    public static System.Collections.Generic.IEnumerable<string> ProvideGlobalMacros()
-    {
-        return InjectGeneralSystemMacros("Core", GetModuleDir(), true);
+        WriteDefinitionDebugReport();
     }
 }

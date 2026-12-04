@@ -9,6 +9,7 @@
 |          that is not affiliated with Epic Games in any capacity.          |
 <==========================================================================*/
 #include "AutoReplication/Globals/GorgeousAutoReplicationRPCPayloadGlobals.h"
+#include "Helpers/Macros/GorgeousLoggingHelperMacros.h"
 
 #include "ObjectVariables/GorgeousObjectVariable.h"
 #include "Serialization/MemoryWriter.h"
@@ -70,32 +71,27 @@ namespace GorgeousRPCPayloadLibrary_Private
 			UObject* RawObj = AsObject->GetObjectPropertyValue(ValuePtr);
 			if (!RawObj)
 			{
-				UE_LOG(LogScript, Warning,
-					TEXT("GorgeousRPC: FObjectProperty '%s' holds a null reference."
-					     " A null UObject cannot be serialized as an RPC argument."),
-					*Property->GetName());
+				GT_W_LOG(TEXT("GT.AutoReplication.RPC.Payload.NullObjectReference"), TEXT("GorgeousRPC: FObjectProperty '%s' holds a null reference."
+					     " A null UObject cannot be serialized as an RPC argument."), *Property->GetName());
 				return false;
 			}
 			UGorgeousObjectVariable* AsOV = Cast<UGorgeousObjectVariable>(RawObj);
 			if (!AsOV)
 			{
-				UE_LOG(LogScript, Warning,
-					TEXT("GorgeousRPC: FObjectProperty '%s' holds a non-UGorgeousObjectVariable UObject ('%s')."
-					     " Only UGorgeousObjectVariable subclasses are supported as RPC argument object references."),
-					*Property->GetName(), *RawObj->GetClass()->GetName());
+				GT_W_LOG(TEXT("GT.AutoReplication.RPC.Payload.UnsupportedObjectType"), TEXT("GorgeousRPC: FObjectProperty '%s' holds a non-UGorgeousObjectVariable UObject ('%s')."
+					     " Only UGorgeousObjectVariable subclasses are supported as RPC argument object references."), *Property->GetName(), *RawObj->GetClass()->GetName());
 				return false;
 			}
 			OutStructTypeName = FName(*AsOV->GetClass()->GetPathName());
 			return UGorgeousObjectVariable::SerializeOVToRPCArgumentBytes(AsOV, OutBytes);
 		}
 
-		// All remaining types (int32, float, double, bool, FName, int64, byte, etc.) are
-		// either POD or have a fixed in-place representation that is safe to memcpy.
-		GORGEOUS_55_HIGHER(const int32 PropSize = Property->GetElementSize();)
-		GORGEOUS_54_LOWER(const int32 PropSize  = Property->GetSize();)
-		OutBytes.SetNumUninitialized(PropSize);
-		FMemory::Memcpy(OutBytes.GetData(), ValuePtr, PropSize);
-		return true;
+        // Never copy process-owned pointers or FName table indices onto the wire.
+        if (CastField<FDelegateProperty>(Property) || CastField<FMulticastDelegateProperty>(Property) || CastField<FInterfaceProperty>(Property)) return false;
+        FMemoryWriter Writer(OutBytes, true);
+        FObjectAndNameAsStringProxyArchive ProxyWriter(Writer, false);
+        Property->SerializeItem(FStructuredArchiveFromArchive(ProxyWriter).GetSlot(), const_cast<void*>(ValuePtr));
+        return !ProxyWriter.IsError();
 	}
 }
 
@@ -222,8 +218,9 @@ FGorgeousRPCPayload& UGorgeousAutoReplicationRPCPayloadGlobals::AddAutoReplicati
 {
 	FGorgeousRPCArgumentContainer Arg(ArgumentName);
 	Arg.PropertyClassName = FName("NameProperty");
-	Arg.ValueBytes.SetNumUninitialized(sizeof(FName));
-	FMemory::Memcpy(Arg.ValueBytes.GetData(), &Value, sizeof(FName));
+	FMemoryWriter Writer(Arg.ValueBytes, true);
+    FString NameString = Value.ToString();
+    Writer << NameString;
 	Payload.Arguments.Add(MoveTemp(Arg));
 	return Payload;
 }

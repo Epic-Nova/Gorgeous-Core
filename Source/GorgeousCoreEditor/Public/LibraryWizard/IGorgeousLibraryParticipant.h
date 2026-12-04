@@ -78,12 +78,18 @@ public:
 	 */
 	virtual FName GetParticipantIcon() const { return NAME_None; }
 
+    /** Style containing GetParticipantIcon; override when the plugin uses another registered style name. */
+    virtual FName GetParticipantStyleSetName() const { return FName(*(GetParticipantName().ToString() + TEXT("EditorStyle"))); }
+
 	/**
 	 * Returns all library categories this participant contributes.
 	 * Each category becomes a labelled section in the Library right panel,
 	 * populated by Asset Registry queries using the category's AssetClassPath.
 	 */
 	virtual TArray<FGorgeousLibraryCategoryDescriptor> GetLibraryCategories() const = 0;
+
+	// Refreshes catalog-backed assets before the Library queries this participant.
+	virtual void RefreshLibraryAssets() {}
 
 	/**
 	 * Appends transient or native entries to a category after the Asset Registry

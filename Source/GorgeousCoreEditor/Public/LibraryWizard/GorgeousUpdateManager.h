@@ -22,6 +22,7 @@
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnGorgeousUpdateCheckCompleted, bool, bUpdatesAvailable);
 
+class FJsonObject;
 class SProgressBar;
 class STextBlock;
 class SWindow;
@@ -60,8 +61,25 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Gorgeous|Updates")
     void DownloadPluginUpdate(const FString& PluginName, const FString& DownloadToken);
 
+    /** Shared HTTPS downloader. The exact token/version/digest tuple must verify against a pinned release key. */
+    void DownloadZipAndInstall(const FString& URL, const FString& PluginName, const FString& ExpectedSHA256, const FString& Token, const FString& Version, const FString& SignatureEd25519);
+
 private:
-    bool bIsDevMode = false;
+    FString ActiveDownloadChecksum;
+    FHttpRequestPtr ActiveDownloadRequest;
+
+    /**
+     * Builds the plugin-check entry with a fresh salted ModuleCore license proof.
+     * @param PluginName The plugin identity used by the API catalog.
+     * @param PluginBaseDir The installed plugin directory to fingerprint.
+     * @param CurrentVersion The installed descriptor version.
+     * @return The wire entry, keeping the diagnostic source SHA-256 separate.
+     */
+    TSharedRef<FJsonObject> BuildPluginUpdateEntry(const FString& PluginName, const FString& PluginBaseDir, const FString& CurrentVersion);
+
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FGorgeousNativeUpdatePayloadTest;
+#endif
 
     void ProbeConnection();
     void OnProbeConnectionResponse(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful);

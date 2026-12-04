@@ -12,6 +12,7 @@
 
 //<=============================--- Includes ---=============================>
 //--------------=== Third Party & Miscellaneous Includes ===-----------------
+#include "ModuleCore/GorgeousCoreDeveloperSettings.h"
 #include "GorgeousUsefulSettings.generated.h"
 //<-------------------------------------------------------------------------->
 
@@ -24,8 +25,8 @@ enum class ECookProgressDisplayMode : int32;
  *
  * @note Special Thanks to Ari Arnbjörnsson for the inspirational work, check out https://ari.games to see more gorgeous work from him
  */
-UCLASS(Config = Editor, DefaultConfig, DisplayName = "Core ↪ Useful Settings")
-class GORGEOUSCOREEDITORUTILITIES_API UGorgeousUsefulSettings : public UDeveloperSettings
+UCLASS(Config = Editor, DefaultConfig, DisplayName = "Core ↪ Useful Settings", meta = (GorgeousSettingsPage = "General", GorgeousSplitEditorDiagnostics))
+class GORGEOUSCOREEDITORUTILITIES_API UGorgeousUsefulSettings : public UGorgeousCoreDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -55,7 +56,6 @@ protected:
 #if WITH_EDITOR
 
 	// Returns the name of the category in the Project Settings where these settings should appear. This is used to group these settings under a common category in the editor UI.
-	virtual FName GetCategoryName() const override { return TEXT("Gorgeous Things"); }
 
 	// Returns the display name of the section in the Project Settings where these settings should appear. This is used as the section header in the editor UI.
 	virtual FText GetSectionText() const override;
@@ -66,6 +66,17 @@ protected:
 	//<------------------------------------------------------------------------->
 
 public:
+
+	/** Disabling protection can permanently remove asset references when required content is missing. */
+	UPROPERTY(EditAnywhere, Config, Category = "Extension Resource Protection", meta = (DisplayName = "Disable Extension Resource Protection (Risk of Asset Data Loss)", ToolTip = "WARNING: Saving assets with missing dependencies may permanently remove their references. Leave enabled unless you understand this risk. See the Extension Resource Guards documentation."))
+	bool bDisableExtensionResourceProtection = false;
+
+	/** Descriptor changes are opt-in; validation itself never edits other plugins. */
+	UPROPERTY(EditAnywhere, Config, Category = "Extension Resource Protection")
+	bool bAllowAutomaticPluginDescriptorChanges = false;
+
+	UFUNCTION(CallInEditor, Category = "Extension Resource Protection", meta = (DisplayName = "Read Extension Resource Protection Documentation"))
+	void OpenExtensionResourceProtectionDocumentation();
 
 	// Toggle for Editor -> Data Validation -> Validate on Save (UDataValidationSettings::bValidateOnSave).
 	UPROPERTY(EditAnywhere, Transient, Category = "Data Validation")

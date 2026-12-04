@@ -36,7 +36,7 @@
 { \
 	TSharedRef<IAssetTypeActions> AssetTypeAction = AssetTypeActionExpr; \
 	FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().RegisterAssetTypeActions(AssetTypeAction); \
-	GorgeousAssetRegistration::GRegisteredAssetTypeActions.Add(AssetTypeAction); \
+	GorgeousAssetRegistration::TrackAssetTypeAction(FName(TEXT(UE_MODULE_NAME)), AssetTypeAction); \
 }
 
 /**
@@ -93,26 +93,8 @@
  * @param AssetTypeAction The shared reference to the IAssetTypeActions instance that was used to register the asset type, which will be unregistered and removed from the list of registered asset type actions.
  */
 #define UNREGISTER_GORGEOUS_ASSET(AssetTypeAction) \
-{ \
-	FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().UnregisterAssetTypeActions(AssetTypeAction); \
-	GorgeousAssetRegistration::GRegisteredAssetTypeActions.Remove(AssetTypeAction); \
-}
+    GorgeousAssetRegistration::UnregisterAssetTypeAction(AssetTypeAction);
 
-/**
- * Releases the registered asset type actions and unregisters them while AssetTools is available.
- */
+/** Unregister only the invoking module's actions, including registrations from other translation units. */
 #define UNREGISTER_GORGEOUS_ASSETS \
-{ \
-	const TArray<TSharedPtr<IAssetTypeActions>> Actions = MoveTemp(GorgeousAssetRegistration::GRegisteredAssetTypeActions); \
-	if (FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools")) \
-	{ \
-		IAssetTools& AssetTools = AssetToolsModule->Get(); \
-		for (const TSharedPtr<IAssetTypeActions>& Action : Actions) \
-		{ \
-			if (Action.IsValid()) \
-			{ \
-				AssetTools.UnregisterAssetTypeActions(Action.ToSharedRef()); \
-			} \
-		} \
-	} \
-}
+    GorgeousAssetRegistration::UnregisterAssetTypeActions(FName(TEXT(UE_MODULE_NAME)));

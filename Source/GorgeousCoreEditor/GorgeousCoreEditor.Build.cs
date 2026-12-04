@@ -20,6 +20,7 @@ public class GorgeousCoreEditor : GorgeousModuleRules
             TargetModuleType = GorgeousModuleType.Editor,
             ModulesToExclude = new[] { "GorgeousCoreEditor" }
         });
+        PublicDependencyModuleNames.Add("FunctionalTesting");
 
         AddPublicDependency(new[] { "PropertyEditor", "Slate", "SlateCore", "UnrealEd" });
         PrivateDependencyModuleNames.Remove("PropertyEditor");
@@ -34,6 +35,9 @@ public class GorgeousCoreEditor : GorgeousModuleRules
         PrecompileForTargets = PrecompileTargetsType.Any;
         bUsePrecompiled = false;
 
+
+        WriteDefinitionDebugReport();
+
         // The base class handles core Unreal dependencies automatically based on headers.
         // We explicitly include non-header dependencies or third-party crypto here:
         PrivateDependencyModuleNames.AddRange(new[]
@@ -46,6 +50,10 @@ public class GorgeousCoreEditor : GorgeousModuleRules
             "InputCore",
             "GameplayTags",
             "DeveloperSettings",
+            // Editor lifecycle fixtures directly use these exported engine APIs.
+            "EngineSettings",
+            "ReplicationGraph",
+            "OnlineSubsystemUtils",
             "WebBrowser"
         });
     }

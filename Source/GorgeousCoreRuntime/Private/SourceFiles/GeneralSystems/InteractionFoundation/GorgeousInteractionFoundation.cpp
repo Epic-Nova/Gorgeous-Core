@@ -15,6 +15,8 @@
 #include "GeneralSystems/DebugAssist/GorgeousDebugAssistBlueprintFunctionLibrary.h"
 #include "GorgeousCoreRuntimeGlobals.h"
 #include "GeneralSystems/InteractionFoundation/InteractionFoundation_I.h"
+#include "GeneralSystems/InteractionFoundation/GorgeousNetworkInteractionComponent.h"
+#include "GameFramework/Pawn.h"
 #include "QualityOfLife/GorgeousPlayerController.h"
 #include "Engine/CollisionProfile.h"
 #include "Stats/Stats.h"
@@ -52,6 +54,24 @@ DECLARE_CYCLE_STAT(TEXT("Sphere Trace Focus"), STAT_GInteract_SphereTraceFocus, 
 
 namespace GorgeousInteractionFoundation
 {
+    static bool RouteNetworkInteraction(UGorgeousNetworkInteractionComponent& TargetComponent,
+        AActor* Interactor, const FHitResult& Hit, FGameplayTag Tag)
+    {
+        if (const AController* Controller = Cast<AController>(Interactor))
+        {
+            Interactor = Controller->GetPawn();
+        }
+
+        AActor* Target = TargetComponent.GetOwner();
+        if (Target->HasAuthority())
+        {
+            return TargetComponent.ExecuteInteraction(Interactor, Hit, Tag);
+        }
+        const APawn* Pawn = Cast<APawn>(Interactor);
+        auto* Router = Pawn ? Pawn->FindComponentByClass<UGorgeousNetworkInteractionComponent>() : nullptr;
+        return Router && Router->RequestInteraction(Target, Tag);
+    }
+
     static AActor* ResolveInteractingActor(const UObject* ContextObject)
     {
         if (!ContextObject)
@@ -88,7 +108,7 @@ namespace GorgeousInteractionFoundation
 
     static bool IsValidInteractionTarget(const AActor* TargetActor)
     {
-        return TargetActor != nullptr && TargetActor->GetClass()->ImplementsInterface(UInteractionFoundation_I::StaticClass());
+        return IsValid(TargetActor) && TargetActor->GetClass()->ImplementsInterface(UInteractionFoundation_I::StaticClass());
     }
 
     static bool DoesTargetSupportTag(const AActor* TargetActor, const FGameplayTag& InteractionTag)
@@ -121,7 +141,7 @@ namespace GorgeousInteractionFoundation
 
         if (TraceParameters.bIgnoreSelf)
         {
-            if (const AActor* SelfActor = Cast<AActor>(WorldContextObject))
+            if (const AActor* SelfActor = ResolveInteractingActor(WorldContextObject))
             {
                 QueryParams.AddIgnoredActor(SelfActor);
             }
@@ -260,7 +280,11 @@ void UGorgeousInteractionFoundation::IncrementPermissionDeniedInteractions()
 
 int32 UGorgeousInteractionFoundation::GetActiveTrackedInteractionActors()
 {
-	return InteractionActors.Num();
+	for (auto It = InteractionActors.CreateIterator(); It; ++It)
+    {
+        if (!It.Key().IsValid() || !It.Value().IsValid()) It.RemoveCurrent();
+    }
+    return InteractionActors.Num();
 }
 
 bool UGorgeousInteractionFoundation::TryRequestInteractionTags(AActor* TargetActor, FGameplayTagContainer& OutInteractionTags)
@@ -290,6 +314,7 @@ bool UGorgeousInteractionFoundation::TryFocus(AActor* TargetActor, AActor* Inter
     // Always initialize out parameters to an explicit default state at the absolute start
     bOutWasRefreshRequest = false;
     bOutWasUnfocus = false;
+    GetActiveTrackedInteractionActors(); // Discard expired weak entries from previous worlds/sessions.
 
     if (!IsValid(InteractingActor))
     {
@@ -346,6 +371,10 @@ bool UGorgeousInteractionFoundation::TryInteract(AActor* TargetActor, AActor* In
         return false;
     }
 
+    if (auto* TargetComponent = TargetActor->FindComponentByClass<UGorgeousNetworkInteractionComponent>())
+    {
+        return GorgeousInteractionFoundation::RouteNetworkInteraction(*TargetComponent, InteractingActor, HitResult, FGameplayTag());
+    }
     IInteractionFoundation_I::Execute_Interact(TargetActor, InteractingActor, HitResult);
     IncrementSuccessfulInteractions();
     return true;
@@ -411,6 +440,12 @@ bool UGorgeousInteractionFoundation::TrySphereTraceInteract(const UObject* World
         return false;
     }
     
+    if (auto* TargetComponent = TargetActor->FindComponentByClass<UGorgeousNetworkInteractionComponent>())
+    {
+        return GorgeousInteractionFoundation::RouteNetworkInteraction(*TargetComponent,
+            GorgeousInteractionFoundation::ResolveInteractingActor(WorldContextObject), HitResult, InteractionTag);
+    }
+
     if (!GorgeousInteractionFoundation::DoesTargetSupportTag(TargetActor, InteractionTag))
     {
         IncrementRejectedInteractions();
@@ -490,6 +525,8 @@ bool UGorgeousInteractionFoundation::TrySphereTraceFocus(const UObject* WorldCon
 
         FGorgeousDebugAssistVisualParameters SyncedParams = DebugVisualParameters;
         SyncedParams.TracePathColor = TraceColor;
+        // DrawDebugAssistTrace above already renders the full requested path.
+        SyncedParams.bDrawTracePath = false;
         UGorgeousDebugAssistBlueprintFunctionLibrary::DrawDebugAssistHitResult(WorldContextObject, TraceParameters.Start, TraceParameters.End, OutHitResult, SyncedParams);
 
         if (DebugVisualParameters.VFX.bEnableGroundingRing)
