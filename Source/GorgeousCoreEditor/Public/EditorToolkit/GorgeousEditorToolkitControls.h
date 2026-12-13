@@ -134,6 +134,10 @@ public:
 		{
 			Args.ComboBoxStyle(&FGorgeousEditorToolkitStyle::GetComboBoxStyle());
 		}
+		if (Args._ItemStyle == typename SComboBox<OptionType>::FArguments()._ItemStyle)
+		{
+			Args.ItemStyle(&FGorgeousEditorToolkitStyle::GetComboRowStyle());
+		}
 		SComboBox<OptionType>::Construct(Args);
 	}
 	//<------------------------------------------------------------------------->

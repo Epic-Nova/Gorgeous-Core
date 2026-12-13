@@ -64,6 +64,7 @@ void SGorgeousEditorToolkitBreadcrumb::Construct(const FArguments& InArgs)
 		.Visibility_Lambda([this]() { return bHasSegments ? EVisibility::Visible : EVisibility::Collapsed; })
 		[
 			SAssignNew(PathScrollBox, SScrollBox)
+			.ScrollBarStyle(&FGorgeousEditorToolkitStyle::GetScrollBarStyle())
 			.Orientation(Orient_Horizontal)
 			.ScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll)
 			.ScrollBarThickness(FVector2D(4.f, 4.f))

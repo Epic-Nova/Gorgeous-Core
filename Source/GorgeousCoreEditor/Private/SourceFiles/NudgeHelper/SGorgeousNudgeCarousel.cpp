@@ -9,6 +9,7 @@
 |          that is not affiliated with Epic Games in any capacity.          |
 <==========================================================================*/
 #include "NudgeHelper/SGorgeousNudgeCarousel.h"
+#include "EditorToolkit/GorgeousEditorToolkit.h"
 #include "LibraryWizard/GorgeousApiEndpoints.h"
 #include "LibraryWizard/GorgeousNetworkConsent.h"
 #include "Helpers/GorgeousPersistentData.h"
@@ -150,6 +151,7 @@ void SGorgeousNudgeCarousel::Construct(const FArguments& InArgs)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
 				[
 					SNew(SScrollBox)
+					.ScrollBarStyle(&FGorgeousEditorToolkitStyle::GetScrollBarStyle())
 					.Orientation(Orient_Horizontal)
 					.ScrollBarVisibility(EVisibility::Visible)
 					+ SScrollBox::Slot()

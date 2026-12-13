@@ -22,7 +22,8 @@ public class GorgeousCoreEditor : GorgeousModuleRules
         });
         PublicDependencyModuleNames.Add("FunctionalTesting");
 
-        AddPublicDependency(new[] { "PropertyEditor", "Slate", "SlateCore", "UnrealEd" });
+        AddPublicDependency(new[] { "GraphEditor", "PropertyEditor", "Slate", "SlateCore", "UnrealEd" });
+        PrivateDependencyModuleNames.Remove("GraphEditor");
         PrivateDependencyModuleNames.Remove("PropertyEditor");
         PrivateDependencyModuleNames.Remove("Slate");
         PrivateDependencyModuleNames.Remove("SlateCore");
@@ -46,6 +47,7 @@ public class GorgeousCoreEditor : GorgeousModuleRules
             "OpenSSL",
             "HTTP",
             "ToolWidgets",
+            "KismetWidgets",
             "ContentBrowser",
             "InputCore",
             "GameplayTags",

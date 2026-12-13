@@ -14,6 +14,7 @@
 //<--------------------------=== Module Includes ===------------------------->
 #include "EditorToolkit/GorgeousEditorToolkit.h"
 #include "EditorToolkit/GorgeousEditorToolkitContext.h"
+#include "EditorToolkit/GorgeousEditorDockArea.h"
 //<--------------------------=== Engine Includes ===------------------------->
 #include "Containers/Ticker.h"
 #include "Framework/Application/SlateApplication.h"
@@ -240,7 +241,7 @@ void SGorgeousEditorToolkitShell::RestoreLayout(bool bLoadSavedLayout)
 			RestoredContent = TabManager->RestoreFrom(MakeStackLayout(DefaultLayout->GetLayoutName()), NativeParent);
 		}
 
-		DockHost->SetContent(RestoredContent ? RestoredContent.ToSharedRef() : SNullWidget::NullWidget);
+		DockHost->SetContent(RestoredContent ? GorgeousEditorDockArea::Decorate(RestoredContent.ToSharedRef()) : SNullWidget::NullWidget);
 	}
 
 	if (const TSharedPtr<FGorgeousEditorToolkitContext> ActiveContext = Context)
@@ -336,10 +337,10 @@ TSharedRef<SDockTab> SGorgeousEditorToolkitShell::SpawnPanel(const FSpawnTabArgs
 {
 	const FGorgeousEditorToolkitPanel* Descriptor = FindDescriptor(PanelId);
 	check(Descriptor);
-	return SNew(SDockTab)
+	return SNew(SGorgeousEditorDockTab)
 		.TabRole(ETabRole::PanelTab)
+		.IconColor(FGorgeousEditorToolkitStyle::GetAccent())
 		.Label(Descriptor->Label)
-		.ForegroundColor(FGorgeousEditorToolkitStyle::GetText())
 		.OnTabActivated(SDockTab::FOnTabActivatedCallback::CreateSP(this, &SGorgeousEditorToolkitShell::HandlePanelActivated))
 		.OnTabClosed(SDockTab::FOnTabClosedCallback::CreateSP(this, &SGorgeousEditorToolkitShell::HandlePanelClosed))
 		[

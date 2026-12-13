@@ -364,7 +364,38 @@ bool UGorgeousInteractionFoundation::TryFocus(AActor* TargetActor, AActor* Inter
     return true;
 }
 
+UGorgeousInteractionFoundation::FOnPlayerInteraction& UGorgeousInteractionFoundation::OnPlayerInteraction()
+{
+    static FOnPlayerInteraction Event;
+    return Event;
+}
+
+void UGorgeousInteractionFoundation::NotifyPlayerInteraction(AActor* Interactor, AActor& Target, FGameplayTag Tag)
+{
+    UWorld* World = Target.GetWorld();
+    if (!OnPlayerInteraction().IsBound() || !IsValid(Interactor) || !World || !World->IsGameWorld()
+        || World->GetNetMode() == NM_Client || World->bIsTearingDown || !Target.HasAuthority() || Interactor->GetWorld() != World)
+    {
+        return;
+    }
+    APlayerController* Player = Cast<APlayerController>(Interactor);
+    if (const APawn* Pawn = Cast<APawn>(Interactor))
+    {
+        Player = Cast<APlayerController>(Pawn->GetController());
+        if (!Player || Player->GetPawn() != Pawn) { return; }
+    }
+    if (IsValid(Player) && Player->HasAuthority())
+    {
+        OnPlayerInteraction().Broadcast(*Player, Target, Tag.IsValid() ? Tag : FGameplayTag::RequestGameplayTag(TEXT("GT.InteractionFoundation.TryInteract")));
+    }
+}
+
 bool UGorgeousInteractionFoundation::TryInteract(AActor* TargetActor, AActor* InteractingActor, const FHitResult& HitResult)
+{
+    return ExecutePrimaryInteraction(TargetActor, InteractingActor, HitResult, {});
+}
+
+bool UGorgeousInteractionFoundation::ExecutePrimaryInteraction(AActor* TargetActor, AActor* InteractingActor, const FHitResult& HitResult, FGameplayTag Tag)
 {
     if (!GorgeousInteractionFoundation::IsValidInteractionTarget(TargetActor))
     {
@@ -373,10 +404,11 @@ bool UGorgeousInteractionFoundation::TryInteract(AActor* TargetActor, AActor* In
 
     if (auto* TargetComponent = TargetActor->FindComponentByClass<UGorgeousNetworkInteractionComponent>())
     {
-        return GorgeousInteractionFoundation::RouteNetworkInteraction(*TargetComponent, InteractingActor, HitResult, FGameplayTag());
+        return GorgeousInteractionFoundation::RouteNetworkInteraction(*TargetComponent, InteractingActor, HitResult, Tag);
     }
     IInteractionFoundation_I::Execute_Interact(TargetActor, InteractingActor, HitResult);
     IncrementSuccessfulInteractions();
+    NotifyPlayerInteraction(InteractingActor, *TargetActor, Tag);
     return true;
 }
 
@@ -389,6 +421,7 @@ bool UGorgeousInteractionFoundation::TryInteractSecondaryButton(AActor* TargetAc
 
 	IInteractionFoundation_I::Execute_InteractSecondaryButton(TargetActor, InteractingActor, KeyTag, HitResult);
 	IncrementSuccessfulInteractions();
+	NotifyPlayerInteraction(InteractingActor, *TargetActor, KeyTag);
 	return true;
 }
 
@@ -469,7 +502,7 @@ bool UGorgeousInteractionFoundation::TrySphereTraceInteract(const UObject* World
     }
 
     GT_I_LOG("GT.InteractionFoundation.Trace", TEXT("TrySphereTraceInteract success: Calling TryInteract on %s."), *TargetActor->GetName());
-    return TryInteract(TargetActor, InteractingActor, HitResult);
+    return ExecutePrimaryInteraction(TargetActor, InteractingActor, HitResult, InteractionTag);
 }
 
 bool UGorgeousInteractionFoundation::TrySphereTraceFocus(const UObject* WorldContextObject,

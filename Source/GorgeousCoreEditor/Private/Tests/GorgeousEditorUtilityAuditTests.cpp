@@ -11,7 +11,9 @@
 #include "Misc/ScopeExit.h"
 #include "InsightMatrix/GorgeousInsightFunctionalTest.h"
 #include "InsightMatrix/GorgeousInsightTestVolume.h"
+#if defined(GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION) && GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION
 #include "SharedTests/GorgeousInteractionFunctionalTest.h"
+#endif
 
 void RegisterGorgeousAuditActionFromOtherTU(FName Owner, const TSharedRef<IAssetTypeActions>& Action);
 const void* GetGorgeousAuditCategoryAddressFromOtherTU();
@@ -106,7 +108,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGorgeousFunctionalEditorOnlyAudit,
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FGorgeousFunctionalEditorOnlyAudit::RunTest(const FString& Parameters)
 {
-    for (UClass* TestClass : { AGorgeousInsightFunctionalTest::StaticClass(), AGorgeousInsightTestVolume::StaticClass(), AGorgeousInteractionFunctionalTest::StaticClass() })
+    TArray<UClass*> TestClasses{AGorgeousInsightFunctionalTest::StaticClass(), AGorgeousInsightTestVolume::StaticClass()};
+#if defined(GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION) && GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION
+    TestClasses.Add(AGorgeousInteractionFunctionalTest::StaticClass());
+#endif
+    for (UClass* TestClass : TestClasses)
     {
         const AActor* Actor = TestClass->GetDefaultObject<AActor>();
         TestTrue(TEXT("Functional actor CDO is editor-only"), Actor->IsEditorOnly());

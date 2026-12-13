@@ -185,6 +185,10 @@ public:
 	UFUNCTION(Client, Reliable)
 	void Client_ReceiveSignal(FGameplayTag Tag, const FInstancedStruct& Payload);
 
+	/** Receives a signal addressed to this controller's listeners on the owning client. */
+	UFUNCTION(Client, Reliable)
+	void Client_ReceiveControllerSignal(FGameplayTag Tag, const FInstancedStruct& Payload);
+
 protected:
     UPROPERTY(Transient) bool bVDGConsentGranted=false;
     UPROPERTY(Transient) bool bVDGConsentDecisionMade=false;

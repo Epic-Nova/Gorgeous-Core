@@ -7,6 +7,7 @@
 <=========================================================================*/
 
 #include "LibraryWizard/SGorgeousSetupWizard.h"
+#include "EditorToolkit/GorgeousEditorToolkitInspector.h"
 
 //<=====--- Includes ---=====>
 //<----- Engine Includes ----->
@@ -158,7 +159,7 @@ void SGorgeousSetupWizard::Construct(const FArguments& InArgs)
 	}
 
 	// Configure the property editor
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
 
 	FDetailsViewArgs DetailsArgs;
 	DetailsArgs.bAllowSearch        = false;
@@ -166,7 +167,7 @@ void SGorgeousSetupWizard::Construct(const FArguments& InArgs)
 	DetailsArgs.bHideSelectionTip   = true;
 	DetailsArgs.bShowScrollBar      = false;
 
-	DetailsView = PropertyEditorModule.CreateDetailView(DetailsArgs);
+	DetailsView = FGorgeousEditorToolkitInspector::CreateDetailsView(DetailsArgs);
 
 	// Listen for property changes to trigger real-time validation
 	DetailsView->OnFinishedChangingProperties().AddLambda([this](const FPropertyChangedEvent& Event)
@@ -277,7 +278,7 @@ void SGorgeousSetupWizard::Construct(const FArguments& InArgs)
 		.FillHeight(1.0f)
 		.Padding(8.0f, 0.0f)
 		[
-			DetailsView.ToSharedRef()
+			FGorgeousEditorToolkitInspector::WrapDetails(DetailsView.ToSharedRef())
 		]
 
 		+ SVerticalBox::Slot()

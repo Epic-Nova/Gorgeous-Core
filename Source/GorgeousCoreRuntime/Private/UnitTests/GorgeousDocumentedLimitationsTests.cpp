@@ -272,7 +272,7 @@ bool FGorgeousInteractionGuardAliasAudit::RunTest(const FString& Parameters)
 {
     // The previously omitted enabled-branch macro fails compilation at this actual call site.
     UClass* PromptClass = GORGEOUS_CLASS_INTERACTION_FOUNDATION_PROMPT_WIDGET();
-#if GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION
+#if defined(GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION) && GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION
     TestNotNull(TEXT("Installed interaction guard resolves the shipped prompt component"), PromptClass);
     TestTrue(TEXT("Prompt is a scene component suitable for guard component initialization"),
         PromptClass && PromptClass->IsChildOf(USceneComponent::StaticClass()));

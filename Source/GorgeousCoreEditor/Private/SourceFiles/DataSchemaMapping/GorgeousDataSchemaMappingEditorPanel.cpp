@@ -9,6 +9,8 @@
 |          that is not affiliated with Epic Games in any capacity.          |
 <==========================================================================*/
 #include "DataSchemaMapping/GorgeousDataSchemaMappingEditorPanel.h"
+#include "EditorToolkit/GorgeousEditorToolkitInspector.h"
+#include "EditorToolkit/GorgeousEditorToolkit.h"
 #include "ScopedTransaction.h"
 
 //<=============================--- Includes ---=============================>
@@ -251,11 +253,17 @@ void SGorgeousDataSchemaMappingEditorPanel::Construct(const FArguments& InArgs)
 		.Padding(6.0f, 0.0f)
 		[
 			SAssignNew(MainVerticalSplitter, SSplitter)
+			.Style(&FGorgeousEditorToolkitStyle::GetSplitterStyle())
+			.PhysicalSplitterHandleSize(FGorgeousEditorToolkitStyle::SplitterHandleSize)
+			.HitDetectionSplitterHandleSize(FGorgeousEditorToolkitStyle::SplitterHitSize)
 			.Orientation(Orient_Vertical)
 			+ SSplitter::Slot()
 			.Value(0.75f)
 			[
 				SNew(SSplitter)
+				.Style(&FGorgeousEditorToolkitStyle::GetSplitterStyle())
+				.PhysicalSplitterHandleSize(FGorgeousEditorToolkitStyle::SplitterHandleSize)
+				.HitDetectionSplitterHandleSize(FGorgeousEditorToolkitStyle::SplitterHitSize)
 				+ SSplitter::Slot()
 				.Value(0.26f)
 				[
@@ -349,6 +357,7 @@ void SGorgeousDataSchemaMappingEditorPanel::Construct(const FArguments& InArgs)
 							.Padding(6.0f)
 							[
 								SNew(SScrollBox)
+								.ScrollBarStyle(&FGorgeousEditorToolkitStyle::GetScrollBarStyle())
 								+ SScrollBox::Slot()
 								[
 									SAssignNew(MappingRowsContainer, SVerticalBox)
@@ -431,7 +440,7 @@ void SGorgeousDataSchemaMappingEditorPanel::Construct(const FArguments& InArgs)
 					.BodyContent()
 					[
 						DetailsView.IsValid()
-							? StaticCastSharedRef<SWidget>(DetailsView.ToSharedRef())
+							? FGorgeousEditorToolkitInspector::WrapDetails(DetailsView.ToSharedRef())
 							: SNullWidget::NullWidget
 					]
 				]
@@ -592,6 +601,7 @@ void SGorgeousDataSchemaMappingEditorPanel::RebuildMappingRows()
 							.FillWidth(1.0f)
 							[
 								SNew(SComboButton)
+								.ComboButtonStyle(&FGorgeousEditorToolkitStyle::GetComboButtonStyle())
 								.ContentPadding(FMargin(8.0f, 2.0f))
 								.OnGetMenuContent(this, &SGorgeousDataSchemaMappingEditorPanel::BuildTransformKindMenu, MappingIndex)
 								.ButtonContent()
@@ -690,6 +700,7 @@ void SGorgeousDataSchemaMappingEditorPanel::RebuildMappingRows()
 TSharedRef<SWidget> SGorgeousDataSchemaMappingEditorPanel::BuildVariableSelectorWidget(const int32 MappingIndex, const bool bSourcePath)
 {
 	return SNew(SComboButton)
+		.ComboButtonStyle(&FGorgeousEditorToolkitStyle::GetComboButtonStyle())
 		.ContentPadding(FMargin(0.0f))
 		.OnGetMenuContent(this, &SGorgeousDataSchemaMappingEditorPanel::BuildVariablePickerMenu, MappingIndex, bSourcePath)
 		.ButtonContent()
@@ -1303,6 +1314,7 @@ TSharedRef<SWidget> SGorgeousDataSchemaMappingEditorPanel::BuildCatalogListWidge
 	}
 
 	return SNew(SScrollBox)
+		.ScrollBarStyle(&FGorgeousEditorToolkitStyle::GetScrollBarStyle())
 		+ SScrollBox::Slot()
 		[
 			Rows

@@ -20,12 +20,35 @@
 
 //<===========--- Forward Declarations ---===========>
 class SScrollBox;
+class UEdGraph;
+struct FGraphContextMenuBuilder;
 struct FSlateBrush;
 //<-------------------------------------------------->
 
 // Describes a card and its optional actions in an editor library.
 struct FGorgeousEditorToolkitLibraryEntry
 {
+	//<============================--- C++ Only ---============================>
+	#pragma region C++ Only
+
+	using FOnGraphPlacement = TDelegate<void(const FVector2f&)>;
+
+	/**
+	 * Starts a native graph drag from this card and delivers the drop in graph coordinates.
+	 * @param TargetGraph The editable canvas that accepts this entry.
+	 * @param OnPlace Places the entry at the pointer position after a successful drop.
+	 */
+	GORGEOUSCOREEDITOR_API void BindGraphPlacement(UEdGraph& TargetGraph, FOnGraphPlacement OnPlace);
+
+	/**
+	 * Offers this card in the graph's search menu using its existing drop action and placement coordinates.
+	 * @param Builder The menu of the target graph.
+	 */
+	GORGEOUSCOREEDITOR_API void AddPlacementToMenu(FGraphContextMenuBuilder& Builder) const;
+	//<------------------------------------------------------------------------->
+	#pragma endregion C++ Only
+
+
 	//<============================--- Variables ---============================>
 	#pragma region Variables
 
@@ -58,6 +81,10 @@ struct FGorgeousEditorToolkitLibraryEntry
 
 	// Retains an optional preview brush for the card or its compact artwork tile.
 	TSharedPtr<const FSlateBrush> Preview;
+
+	// Retains the graph-specific placement shared by the drag and the search menu.
+	TWeakObjectPtr<UEdGraph> PlacementTarget;
+	FOnGraphPlacement Placement;
 	//<------------------------------------------------------------------------->
 	#pragma endregion Variables
 };

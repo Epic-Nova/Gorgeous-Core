@@ -21,7 +21,9 @@
 #include "GeneralSystems/SignalBridge/SignalBridgeStorage_OV.h"
 #include "GeneralSystems/SignalBridge/GorgeousSignalBridgeCheatManagerExtension.h"
 #include "GeneralSystems/StatsFoundation/GorgeousStatFoundationCheatManagerExtension.h"
+#if defined(GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION) && GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION
 #include "GeneralSystems/InteractionFoundation/GorgeousInteractionFoundationCheatManagerExtension.h"
+#endif
 #include "GeneralSystems/GorgeousPermissionCheatManagerExtension.h"
 #include "ObjectVariables/GorgeousRootNetworkStackSubsystem.h"
 //<--------------------------=== Engine Includes ===------------------------->
@@ -47,6 +49,19 @@ AGorgeousPlayerController::AGorgeousPlayerController()
 
 UE_QOL_DEFINE_HANDLE_AUTOREPLICATION_RPC(AGorgeousPlayerController)
 
+namespace
+{
+	void RegisterPlayerCheatExtensions(UCheatManager& CheatManager)
+	{
+		CheatManager.AddCheatManagerExtension(NewObject<UGorgeousStatFoundationCheatManagerExtension>(&CheatManager));
+		CheatManager.AddCheatManagerExtension(NewObject<UGorgeousSignalBridgeCheatManagerExtension>(&CheatManager));
+#if defined(GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION) && GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION
+		CheatManager.AddCheatManagerExtension(NewObject<UGorgeousInteractionFoundationCheatManagerExtension>(&CheatManager));
+#endif
+		CheatManager.AddCheatManagerExtension(NewObject<UGorgeousPermissionCheatManagerExtension>(&CheatManager));
+	}
+}
+
 UE_QOL_DEFINE_BEGIN_PLAY_WITH_RELAY_AND_EXTRA(AGorgeousPlayerController,
     if (HasAuthority() && bActivateNetworkingCapabilities)
     {
@@ -58,10 +73,7 @@ UE_QOL_DEFINE_BEGIN_PLAY_WITH_RELAY_AND_EXTRA(AGorgeousPlayerController,
     if (IsLocalController() && !HasAuthority()) Server_RequestGorgeousPermissionSnapshot();
 	if (CheatManager)
 	{
-		CheatManager->AddCheatManagerExtension(NewObject<UGorgeousStatFoundationCheatManagerExtension>(CheatManager));
-		CheatManager->AddCheatManagerExtension(NewObject<UGorgeousSignalBridgeCheatManagerExtension>(CheatManager));
-		CheatManager->AddCheatManagerExtension(NewObject<UGorgeousInteractionFoundationCheatManagerExtension>(CheatManager));
-		CheatManager->AddCheatManagerExtension(NewObject<UGorgeousPermissionCheatManagerExtension>(CheatManager));
+		RegisterPlayerCheatExtensions(*CheatManager);
 	}
 	// temp for debugging so that the mouse pointer gets not stuck (linux issue)
 	// Delay input mode setup and reset any early suspension to frame 1.
@@ -200,6 +212,17 @@ void AGorgeousPlayerController::Client_ReceiveSignal_Implementation(FGameplayTag
 	if (USignalBridgeStorage_OV* Storage = USignalBridgeBlueprintFunctionLibrary::GetSignalBridgeStorage(this))
 	{
 		Storage->FireLocalSignal(Tag, Payload);
+	}
+}
+
+void AGorgeousPlayerController::Client_ReceiveControllerSignal_Implementation(FGameplayTag Tag, const FInstancedStruct& Payload)
+{
+	if (IsLocalController() && Tag.IsValid())
+	{
+		if (USignalBridgeStorage_OV* Storage = USignalBridgeBlueprintFunctionLibrary::GetSignalBridgeStorage(this))
+		{
+			Storage->FireLocalSignalForController(Tag, Payload, this);
+		}
 	}
 }
 

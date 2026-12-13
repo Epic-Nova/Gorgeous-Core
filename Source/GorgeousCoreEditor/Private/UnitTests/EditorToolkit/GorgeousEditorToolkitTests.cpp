@@ -15,6 +15,7 @@
 #include "EditorToolkit/GorgeousEditorToolkitContext.h"
 #include "EditorToolkit/GorgeousEditorToolkitControls.h"
 #include "EditorToolkit/GorgeousEditorToolkitInspector.h"
+#include "EditorToolkit/GorgeousGraphEditor.h"
 #include "EditorToolkit/GorgeousEditorToolkitSelection.h"
 #include "EditorToolkit/GorgeousEditorToolkitShell.h"
 #include "EditorToolkit/SGorgeousEditorToolkitBreadcrumb.h"
@@ -24,6 +25,9 @@
 //<--------------------------=== Engine Includes ===------------------------->
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphNode.h"
+#include "EdGraphSchema_K2.h"
 #include "IDetailsView.h"
 #include "IStructureDetailsView.h"
 #include "EditorViewportClient.h"
@@ -45,6 +49,8 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Slate/SceneViewport.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Types/SlateAttributeMetaData.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Text/STextBlock.h"
@@ -380,6 +386,48 @@ bool FGorgeousEditorToolkitBreadcrumbTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGorgeousEditorToolkitInspectorTest, "GorgeousCore.EditorToolkit.Inspector",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGorgeousGraphDetailsTest, "GorgeousCore.EditorToolkit.GraphDetails",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGorgeousGraphDetailsTest::RunTest(const FString& Parameters)
+{
+	UEdGraph* Graph = NewObject<UEdGraph>();
+	Graph->Schema = UEdGraphSchema_K2::StaticClass();
+	UEdGraphNode* Reader = NewObject<UEdGraphNode>(Graph);
+	UEdGraphNode* Target = NewObject<UEdGraphNode>(Graph);
+	Reader->CreateNewGuid();
+	Target->CreateNewGuid();
+	Graph->AddNode(Reader);
+	Graph->AddNode(Target);
+	const FName PropertyName = GET_MEMBER_NAME_CHECKED(UCameraComponent, FieldOfView);
+	UEdGraphPin* Output = Reader->CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Real, TEXT("Value"));
+	UEdGraphPin* Input = Target->CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Real, PropertyName);
+	Output->MakeLinkTo(Input);
+
+	const TSharedRef<SGraphEditor> Editor = FGorgeousGraphEditor::Create(*Graph);
+	TestTrue(TEXT("The toolkit opens the supplied graph"), Editor->GetCurrentGraph() == Graph);
+	const TSharedRef<IDetailsView> Details = FGorgeousEditorToolkitInspector::CreateGraphDetailsView(Target);
+	const FIsPropertyReadOnly IsReadOnly = Details->GetIsPropertyReadOnlyDelegate();
+	TOptional<bool> Observed;
+	Details->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateLambda([&Observed, PropertyName, IsReadOnly](const FPropertyAndParent& Item)
+	{
+		if (Item.Property.GetFName() == PropertyName)
+		{
+			Observed = IsReadOnly.Execute(Item);
+		}
+		return true;
+	}));
+	UCameraComponent* Payload = NewObject<UCameraComponent>();
+	Details->SetObject(Payload);
+	TestTrue(TEXT("A connected graph input locks its corresponding payload property"), Observed.Get(false));
+	Output->BreakLinkTo(Input);
+	Observed.Reset();
+	Details->ForceRefresh();
+	TestTrue(TEXT("Disconnecting restores the stored property editor"), Observed.IsSet() && !Observed.GetValue());
+	Details->SetIsPropertyVisibleDelegate(FIsPropertyVisible());
+	return true;
+}
+
 //=============================================================================
 // FGorgeousEditorToolkitInspectorTest Implementation
 //=============================================================================
@@ -405,6 +453,24 @@ bool FGorgeousEditorToolkitInspectorTest::RunTest(const FString& Parameters)
 	const TSharedRef<IStructureDetailsView> StructureDetails = FGorgeousEditorToolkitInspector::CreateStructureDetailsView(
 		Args, FStructureDetailsViewArgs(), MakeShared<FStructOnScope>(TBaseStructure<FVector>::Get()));
 	TestNotNull(TEXT("The structure inspector exposes the native property view"), StructureDetails->GetDetailsView());
+
+	const auto Unrelated = SNew(SComboButton);
+	const auto Dropdown = SNew(SComboButton);
+	const auto Trigger = [](const TSharedRef<SComboButton>& Combo)
+	{
+		return StaticCastSharedRef<SButton>(StaticCastSharedRef<SWidget>(Combo)->GetChildren()->GetChildAt(0));
+	};
+	const auto NativeTrigger = Trigger(Unrelated);
+	const auto LocalTrigger = Trigger(Dropdown);
+	const auto InspectorSurface = FGorgeousEditorToolkitInspector::WrapDetails(Dropdown);
+	FSlateAttributeMetaData::UpdateAllAttributes(*LocalTrigger, FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidation);
+	FSlateAttributeMetaData::UpdateAllAttributes(*NativeTrigger, FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidation);
+	const auto& StudioTriggerStyle = FGorgeousEditorToolkitStyle::GetComboButtonStyle().ButtonStyle;
+	TestTrue(TEXT("Generated dropdown trigger uses the local toolkit field border"),
+		StaticCastSharedRef<SBorder>(LocalTrigger)->GetBorderImage() == &StudioTriggerStyle.Normal);
+	TestTrue(TEXT("A dropdown outside this inspector retains the native theme"),
+		StaticCastSharedRef<SBorder>(NativeTrigger)->GetBorderImage() != &StudioTriggerStyle.Normal);
+	TestTrue(TEXT("Property search and keyboard focus remain available"), Dropdown->SupportsKeyboardFocus() || LocalTrigger->SupportsKeyboardFocus());
 
 	const FText Caption = FText::FromString(TEXT("Camera Settings"));
 	const TSharedRef<SGorgeousEditorToolkitCard> Card = SNew(SGorgeousEditorToolkitCard)

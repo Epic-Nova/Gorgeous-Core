@@ -9,6 +9,7 @@
 |          that is not affiliated with Epic Games in any capacity.          |
 <==========================================================================*/
 #include "LibraryWizard/GorgeousCoreLibraryParticipant.h"
+#include "EditorToolkit/GorgeousEditorToolkitInspector.h"
 
 //<=============================--- Includes ---=============================>
 //<--------------------------=== Module Includes ===------------------------->
@@ -153,14 +154,14 @@ void FGorgeousCoreLibraryParticipant::OnCategoryActionExecuted(FName CategoryId,
 			{
 				if (UGorgeousPersistentDataConfig_DA* SettingsAsset = FindObject<UGorgeousPersistentDataConfig_DA>(MemoryPackage, TEXT("GorgeousPersistentData")))
 				{
-					FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
 
 					FDetailsViewArgs DetailsViewArgs;
 					DetailsViewArgs.bAllowSearch = true;
 					DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 					DetailsViewArgs.bHideSelectionTip = true;
 
-					TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+					TSharedRef<IDetailsView> DetailsView = FGorgeousEditorToolkitInspector::CreateDetailsView(DetailsViewArgs);
 					DetailsView->SetObject(SettingsAsset);
 
 					TSharedRef<SWindow> SettingsWindow = SNew(SWindow)
@@ -169,7 +170,7 @@ void FGorgeousCoreLibraryParticipant::OnCategoryActionExecuted(FName CategoryId,
 						.SupportsMaximize(false)
 						.SupportsMinimize(false)
 						[
-							DetailsView
+							FGorgeousEditorToolkitInspector::WrapDetails(DetailsView)
 						];
 
 					FSlateApplication::Get().AddWindow(SettingsWindow);

@@ -9,6 +9,7 @@
 |          that is not affiliated with Epic Games in any capacity.          |
 <==========================================================================*/
 #include "LibraryWizard/SGorgeousLibraryView.h"
+#include "EditorToolkit/GorgeousEditorToolkit.h"
 
 //<=============================--- Includes ---=============================>
 //<--------------------------=== Module Includes ===------------------------->
@@ -203,6 +204,9 @@ void SGorgeousLibraryView::Construct(const FArguments& InArgs)
 TSharedRef<SWidget> SGorgeousLibraryView::BuildLayout()
 {
 	return SNew(SSplitter)
+		.Style(&FGorgeousEditorToolkitStyle::GetSplitterStyle())
+		.PhysicalSplitterHandleSize(FGorgeousEditorToolkitStyle::SplitterHandleSize)
+		.HitDetectionSplitterHandleSize(FGorgeousEditorToolkitStyle::SplitterHitSize)
 		.Orientation(Orient_Horizontal)
 
 		// Left panel: Participant list
@@ -258,6 +262,7 @@ TSharedRef<SWidget> SGorgeousLibraryView::BuildLayout()
 TSharedRef<SWidget> SGorgeousLibraryView::BuildParticipantList()
 {
 	return SAssignNew(ParticipantListView, SListView<TSharedPtr<IGorgeousLibraryParticipant>>)
+		.ScrollBarStyle(&FGorgeousEditorToolkitStyle::GetScrollBarStyle())
 		.ListItemsSource(&AllParticipants)
 		.SelectionMode(ESelectionMode::Single)
 		.OnGenerateRow(this, &SGorgeousLibraryView::OnGenerateParticipantRow)
@@ -285,7 +290,8 @@ TSharedRef<SWidget> SGorgeousLibraryView::BuildDetailPanel()
 			];
 	}
 
-	TSharedRef<SScrollBox> ScrollBox = SNew(SScrollBox);
+	TSharedRef<SScrollBox> ScrollBox = SNew(SScrollBox)
+		.ScrollBarStyle(&FGorgeousEditorToolkitStyle::GetScrollBarStyle());
 
 	// Header
 	ScrollBox->AddSlot()
@@ -336,6 +342,7 @@ TSharedRef<SWidget> SGorgeousLibraryView::BuildCategorySection(
 	{
 		TSharedPtr<SListView<TSharedPtr<FAssetData>>> ListView;
 		SAssignNew(ListView, SListView<TSharedPtr<FAssetData>>)
+			.ScrollBarStyle(&FGorgeousEditorToolkitStyle::GetScrollBarStyle())
 			.ListItemsSource(&Source)
 			.OnGenerateRow(this, &SGorgeousLibraryView::OnGenerateAssetRow)
 			.OnMouseButtonDoubleClick_Lambda([this, CatId](TSharedPtr<FAssetData> Item)
@@ -351,6 +358,7 @@ TSharedRef<SWidget> SGorgeousLibraryView::BuildCategorySection(
 	{
 		TSharedPtr<STileView<TSharedPtr<FAssetData>>> TileView;
 		SAssignNew(TileView, STileView<TSharedPtr<FAssetData>>)
+			.ScrollBarStyle(&FGorgeousEditorToolkitStyle::GetScrollBarStyle())
 			.ListItemsSource(&Source)
 			.ItemWidth(140.0f)
 			.ItemHeight(120.0f)

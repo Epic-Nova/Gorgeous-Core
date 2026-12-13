@@ -4,7 +4,9 @@
     "PayloadPaths": [
         "Content/Systems/InteractionFoundation",
         "Source/GorgeousCoreRuntime/Public/GeneralSystems/InteractionFoundation",
-        "Source/GorgeousCoreRuntime/Private/SourceFiles/GeneralSystems/InteractionFoundation"
+        "Source/GorgeousCoreRuntime/Private/SourceFiles/GeneralSystems/InteractionFoundation",
+        "Source/GorgeousCoreEditor/Public/SharedTests/GorgeousInteractionFunctionalTest.h",
+        "Source/GorgeousCoreEditor/Private/SharedTests/GorgeousInteractionFunctionalTest.cpp"
     ],
     "bIsCoreSystem": false
 }

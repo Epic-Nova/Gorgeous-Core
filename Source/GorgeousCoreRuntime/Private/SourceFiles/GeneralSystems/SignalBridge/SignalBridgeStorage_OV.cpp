@@ -175,6 +175,30 @@ void USignalBridgeStorage_OV::Dispatch(FGameplayTag Tag, const FInstancedStruct&
 	}
 }
 
+void USignalBridgeStorage_OV::DispatchToController(FGameplayTag Tag, const FInstancedStruct& Payload, AGorgeousPlayerController* Recipient)
+{
+	const UWorld* World = GetWorld();
+	if (!IsInGameThread() || !Tag.IsValid() || !IsValid(Recipient) || !World || !World->IsGameWorld() ||
+		World->bIsTearingDown || World->GetNetMode() == NM_Client || Recipient->GetWorld() != World ||
+		!Recipient->HasAuthority() || !EvaluateTagAccess(Recipient, Tag))
+	{
+		return;
+	}
+
+	if (Recipient->IsLocalController())
+	{
+		FireLocalSignalForController(Tag, Payload, Recipient);
+	}
+	else
+	{
+		const FGorgeousSignalBridgeAccessRules_S* Rules = AccessRules.Find(Tag);
+		if ((!Rules || Rules->bNetworked) && Recipient->GetNetConnection())
+		{
+			Recipient->Client_ReceiveControllerSignal(Tag, Payload);
+		}
+	}
+}
+
 void USignalBridgeStorage_OV::Clear(FGameplayTag Tag, AGorgeousPlayerController* Controller)
 {
     if (TArray<FLocalSignalBinding>* Bindings = LocalBindings.Find(Tag))
@@ -203,6 +227,12 @@ void USignalBridgeStorage_OV::Clear(FGameplayTag Tag, AGorgeousPlayerController*
 
 void USignalBridgeStorage_OV::FireLocalSignal(FGameplayTag Tag, const FInstancedStruct& Payload)
 {
+	FireLocalSignalForController(Tag, Payload, nullptr);
+}
+
+void USignalBridgeStorage_OV::FireLocalSignalForController(FGameplayTag Tag, const FInstancedStruct& Payload,
+	const AGorgeousPlayerController* Recipient)
+{
     AActor* Source = nullptr;
     if (const UScriptStruct* Struct = Payload.GetScriptStruct())
     {
@@ -216,7 +246,8 @@ void USignalBridgeStorage_OV::FireLocalSignal(FGameplayTag Tag, const FInstanced
         const TArray<FLocalSignalBinding> Snapshot = *Bindings;
         for (const FLocalSignalBinding& Binding : Snapshot)
         {
-            if ((!Binding.bActorScoped || Binding.Source.Get() == Source) && Binding.Delegate.IsBound())
+            if ((!Recipient || Binding.Controller.Get() == Recipient) &&
+                (!Binding.bActorScoped || Binding.Source.Get() == Source) && Binding.Delegate.IsBound())
             {
                 Binding.Delegate.ExecuteIfBound(Tag, Payload);
                 bFired = true;

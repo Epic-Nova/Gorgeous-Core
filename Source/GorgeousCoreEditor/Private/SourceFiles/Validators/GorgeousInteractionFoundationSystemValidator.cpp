@@ -25,7 +25,7 @@
 
 UGorgeousInteractionFoundationSystemValidator::UGorgeousInteractionFoundationSystemValidator()
 {
-#if GORGEOUS_GENERAL_SYSTEM_INSTALLED(INTERACTIONFOUNDATION)
+#if defined(GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION) && GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION
 	
 
 	
@@ -38,7 +38,7 @@ bool UGorgeousInteractionFoundationSystemValidator::CanValidateAsset_Implementat
     UObject* InObject,
     FDataValidationContext& InContext) const
 {
-#if GORGEOUS_GENERAL_SYSTEM_INSTALLED(INTERACTIONFOUNDATION)
+#if defined(GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION) && GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION
 
     if (!InObject)
     {
@@ -109,7 +109,7 @@ bool UGorgeousInteractionFoundationSystemValidator::CanValidateAsset_Implementat
 
 EDataValidationResult UGorgeousInteractionFoundationSystemValidator::ValidateLoadedAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& Context)
 {
-#if GORGEOUS_GENERAL_SYSTEM_INSTALLED(INTERACTIONFOUNDATION)
+#if defined(GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION) && GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION
 	ValidateProjectState(Context);
 #endif
 	
@@ -118,7 +118,7 @@ EDataValidationResult UGorgeousInteractionFoundationSystemValidator::ValidateLoa
 
 void UGorgeousInteractionFoundationSystemValidator::ValidateProjectState(FDataValidationContext& InContext)
 {
-#if GORGEOUS_GENERAL_SYSTEM_INSTALLED(INTERACTIONFOUNDATION)
+#if defined(GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION) && GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION
 	const UCollisionProfile* CollisionProfile = UCollisionProfile::Get();
 	bool bFoundInteractable = false;
 	
@@ -153,7 +153,7 @@ void UGorgeousInteractionFoundationSystemValidator::HandleFixCollisionChannel(co
 
 bool UGorgeousInteractionFoundationSystemValidator::HandleCanFixCollisionChannel(const FString& Payload)
 {
-#if GORGEOUS_GENERAL_SYSTEM_INSTALLED(INTERACTIONFOUNDATION)
+#if defined(GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION) && GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION
 	return true;
 #else
 	return false;

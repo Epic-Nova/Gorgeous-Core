@@ -13,6 +13,7 @@
 //<=============================--- Includes ---=============================>
 //<--------------------------=== Engine Includes ===------------------------->
 #include "DetailsViewStyleKey.h"
+#include "IStructureDetailsView.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 //<-------------------------------------------------------------------------->
@@ -40,6 +41,9 @@ FDetailsViewArgs FGorgeousEditorToolkitInspector::MakeDetailsViewArgs()
 {
 	FDetailsViewArgs Args;
 	Args.bAllowSearch = true;
+	Args.bShowPropertyMatrixButton = false;
+	Args.bAllowFavoriteSystem = false;
+	Args.ColumnWidth = 0.55f;
 	Args.bHideSelectionTip = true;
 	Args.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	ApplyToolkitInspectorStyle(Args);
@@ -50,7 +54,9 @@ TSharedRef<IDetailsView> FGorgeousEditorToolkitInspector::CreateDetailsView(FDet
 {
 	ApplyToolkitInspectorStyle(Args);
 	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
-	return PropertyEditor.CreateDetailView(Args);
+	auto Details = PropertyEditor.CreateDetailView(Args);
+	ConfigureNumericDetails(*Details);
+	return Details;
 }
 
 TSharedRef<IStructureDetailsView> FGorgeousEditorToolkitInspector::CreateStructureDetailsView(FDetailsViewArgs Args,
@@ -58,5 +64,10 @@ TSharedRef<IStructureDetailsView> FGorgeousEditorToolkitInspector::CreateStructu
 {
 	ApplyToolkitInspectorStyle(Args);
 	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
-	return PropertyEditor.CreateStructureDetailView(Args, StructureArgs, MoveTemp(StructData), CustomName);
+	auto Details = PropertyEditor.CreateStructureDetailView(Args, StructureArgs, MoveTemp(StructData), CustomName);
+	if (IDetailsView* View = Details->GetDetailsView())
+	{
+		ConfigureNumericDetails(*View);
+	}
+	return Details;
 }

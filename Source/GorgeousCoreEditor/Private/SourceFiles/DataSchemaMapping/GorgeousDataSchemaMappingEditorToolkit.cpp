@@ -9,6 +9,7 @@
 |          that is not affiliated with Epic Games in any capacity.          |
 <==========================================================================*/
 #include "DataSchemaMapping/GorgeousDataSchemaMappingEditorToolkit.h"
+#include "EditorToolkit/GorgeousEditorToolkitInspector.h"
 
 //<=============================--- Includes ---=============================>
 //<--------------------------=== Module Includes ===------------------------->
@@ -44,7 +45,6 @@ void FGorgeousDataSchemaMappingEditorToolkit::Initialize(const EToolkitMode::Typ
 
 	EditingAsset = InSchemaMapAsset;
 
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs DetailsViewArgs;
 	DetailsViewArgs.bAllowSearch = true;
 	DetailsViewArgs.bHideSelectionTip = true;
@@ -52,7 +52,7 @@ void FGorgeousDataSchemaMappingEditorToolkit::Initialize(const EToolkitMode::Typ
 	DetailsViewArgs.bShowOptions = true;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 
-	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+	DetailsView = FGorgeousEditorToolkitInspector::CreateDetailsView(DetailsViewArgs);
 	DetailsView->SetObject(InSchemaMapAsset);
 
 	EditorPanel = SNew(SGorgeousDataSchemaMappingEditorPanel)

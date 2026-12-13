@@ -22,9 +22,13 @@ class SWindow;
 struct FButtonStyle;
 struct FCheckBoxStyle;
 struct FComboBoxStyle;
+struct FTableRowStyle;
 struct FComboButtonStyle;
+struct FDockTabStyle;
 struct FEditableTextBoxStyle;
+struct FScrollBarStyle;
 struct FSlateBrush;
+struct FSplitterStyle;
 //<-------------------------------------------------->
 
 /** Supplies optional widgets for a workspace built around a live preview. */
@@ -110,6 +114,30 @@ public:
 	static const FButtonStyle& GetButtonStyle();
 
 	/**
+	 * Gets the toolkit scrollbar track and normal, hovered and dragged thumb brushes.
+	 * @return The studio scrollbar style for scroll boxes and item views.
+	 */
+	static const FScrollBarStyle& GetScrollBarStyle();
+
+	/**
+	 * Gets the toolkit divider brushes for resizable panel layouts.
+	 * @return The studio splitter style for idle and active handles.
+	 */
+	static const FSplitterStyle& GetSplitterStyle();
+
+	/**
+	 * Gets the toolkit tab header, tab well and content brushes used by native dock stacks.
+	 * @return The studio style for dock tabs owned by a Gorgeous workspace.
+	 */
+	static const FDockTabStyle& GetDockTabStyle();
+
+	/** Width of the painted divider, in Slate units. */
+	static constexpr float SplitterHandleSize = 5.f;
+
+	/** Width of the interactive resize target, in Slate units. */
+	static constexpr float SplitterHitSize = 10.f;
+
+	/**
 	 * Gets the selector style.
 	 * @return A Slate combo button style for the trigger and its menu.
 	 */
@@ -120,6 +148,9 @@ public:
 	 * @return A Slate combo box style with the studio trigger and menu.
 	 */
 	static const FComboBoxStyle& GetComboBoxStyle();
+
+	/** Styles a dropdown option in its normal, hovered, keyboard-focused and selected states. */
+	static const FTableRowStyle& GetComboRowStyle();
 
 	/**
 	 * Gets the toolkit's default editable text field style.

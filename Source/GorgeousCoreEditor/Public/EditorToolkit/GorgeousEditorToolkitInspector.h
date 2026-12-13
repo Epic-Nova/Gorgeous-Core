@@ -18,7 +18,9 @@
 //<===========--- Forward Declarations ---===========>
 class FStructOnScope;
 class IDetailsView;
+class SWidget;
 class IStructureDetailsView;
+class UEdGraphNode;
 struct FStructureDetailsViewArgs;
 //<-------------------------------------------------->
 
@@ -35,6 +37,9 @@ public:
 	 */
 	static FDetailsViewArgs MakeDetailsViewArgs();
 
+	/** Frames a local inspector and themes its generated rows and custom controls as they appear. */
+	static TSharedRef<SWidget> WrapDetails(const TSharedRef<SWidget>& Content);
+
 	/**
 	 * Creates a native property view for the editor's objects.
 	 *
@@ -42,6 +47,14 @@ public:
 	 * @return The native details view for setting objects, filters and customizations.
 	 */
 	static TSharedRef<IDetailsView> CreateDetailsView(FDetailsViewArgs Args = MakeDetailsViewArgs());
+
+	/**
+	 * Creates a searchable graph inspector with native property editors and the selected node's inputs and outputs.
+	 * @param ParameterNode Optional graph node representing a separate parameter object. A connected input makes the matching property read-only.
+	 * @param bAllowSearch Show a search field when the inspector has enough properties to filter.
+	 * @return An instance-local details view. Set its objects to the selection or its parameter object.
+	 */
+	static TSharedRef<IDetailsView> CreateGraphDetailsView(UEdGraphNode* ParameterNode = nullptr, bool bAllowSearch = true);
 
 	/**
 	 * Creates a native property view for a structure.
@@ -55,6 +68,8 @@ public:
 	static TSharedRef<IStructureDetailsView> CreateStructureDetailsView(FDetailsViewArgs Args,
 		const FStructureDetailsViewArgs& StructureArgs, TSharedPtr<FStructOnScope> StructData = nullptr,
 		const FText& CustomName = FText::GetEmpty());
+private:
+	static void ConfigureNumericDetails(IDetailsView& Details);
 	//<------------------------------------------------------------------------->
 	#pragma endregion C++ Only
 };

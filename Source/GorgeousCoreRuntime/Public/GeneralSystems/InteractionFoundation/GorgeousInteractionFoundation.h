@@ -12,12 +12,15 @@
 
 //<=============================--- Includes ---=============================>
 //<--------------------------=== Module Includes ===------------------------->
+#include "ModuleCore/GorgeousCoreRuntimeGlobals.h"
 #include "GeneralSystems/InteractionFoundation/InteractionFoundationStructures.h"
 #include "GeneralSystems/InteractionFoundation/InteractionFoundation_I.h"
 #include "Engine/EngineTypes.h"
 //--------------=== Third Party & Miscellaneous Includes ===-----------------
 #include "GorgeousInteractionFoundation.generated.h"
 //<-------------------------------------------------------------------------->
+
+class APlayerController;
 
 /*
 <=============================--- Class Info ---============================>
@@ -231,7 +234,21 @@ public:
 
 	//<============================--- C++ Only ---=============================>
 #pragma region C++ Only
+public:
+	/** Raised after a primary or secondary action is dispatched for a player on the authority. */
+	DECLARE_EVENT_ThreeParams(UGorgeousInteractionFoundation, FOnPlayerInteraction, APlayerController&, AActor&, FGameplayTag);
+
+	/**
+	 * Gets the native player interaction event. The action tag is the selected secondary or trace tag,
+	 * or GT.InteractionFoundation.TryInteract for an untagged primary action.
+	 * @return The listener registry for completed dispatches across game worlds.
+	 */
+	static FOnPlayerInteraction& OnPlayerInteraction();
+
 private:
+	friend class UGorgeousNetworkInteractionComponent;
+	static void NotifyPlayerInteraction(AActor* Interactor, AActor& Target, FGameplayTag Tag);
+	static bool ExecutePrimaryInteraction(AActor* TargetActor, AActor* InteractingActor, const FHitResult& HitResult, FGameplayTag Tag);
 
 	// Maps each interacting actor to the actor it is currently focused on.
 	static TMap<TWeakObjectPtr<AActor>, TWeakObjectPtr<AActor>> InteractionActors;

@@ -143,6 +143,12 @@ public:
 	void FireLocalSignal(FGameplayTag Tag, const FInstancedStruct& Payload);
 
 	/**
+	 * Delivers an authoritative signal exclusively to the specified controller in this world.
+	 * Remote recipients receive it over their owning connection.
+	 */
+	void DispatchToController(FGameplayTag Tag, const FInstancedStruct& Payload, AGorgeousPlayerController* Recipient);
+
+	/**
 	 * Dynamically adds an allowed controller for a signal (only if policy is Custom).
 	 *
 	 * @param Tag The signal tag whose allowed list is updated.
@@ -268,6 +274,10 @@ private:
 	// Friend access for Insight Matrix unit tests.
 	friend struct FGorgeousSignalBridgeTestAccess;
     friend class UGorgeousAutoReplicationRPCRelayComponent;
+	friend class AGorgeousPlayerController;
+
+	/** Filters local bindings by controller when delivery was addressed to one player. */
+	void FireLocalSignalForController(FGameplayTag Tag, const FInstancedStruct& Payload, const AGorgeousPlayerController* Recipient);
 	/** Helper to find or create a listener registry for a tag (Authority only). */
 	FGorgeousSignalBridgeListener_S& GetOrCreateListenerRegistry(FGameplayTag Tag);
 

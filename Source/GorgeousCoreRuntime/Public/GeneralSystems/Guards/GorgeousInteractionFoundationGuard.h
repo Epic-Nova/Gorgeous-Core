@@ -20,7 +20,7 @@
 #include GORGEOUS_56_SWITCH("InstancedStruct.h", "StructUtils/InstancedStruct.h")
 //<-------------------------------------------------------------------------->
 
-#if GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION
+#if defined(GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION) && GORGEOUS_SYSTEM_INSTALLED_INTERACTIONFOUNDATION
 	#include "GeneralSystems/InteractionFoundation/InteractionFoundationStructures.h"
 	#include "GeneralSystems/InteractionFoundation/GorgeousInteractionFoundation.h"
 	#include "GeneralSystems/InteractionFoundation/InteractionFoundation_I.h"

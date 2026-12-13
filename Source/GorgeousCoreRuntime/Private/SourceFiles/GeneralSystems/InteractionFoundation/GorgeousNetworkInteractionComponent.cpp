@@ -5,6 +5,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "GeneralSystems/InteractionFoundation/InteractionFoundation_I.h"
+#include "GeneralSystems/InteractionFoundation/GorgeousInteractionFoundation.h"
 #include "TimerManager.h"
 
 namespace
@@ -141,6 +142,7 @@ bool UGorgeousNetworkInteractionComponent::ExecuteInteraction(AActor* Interactor
 		}
 	}
 	IInteractionFoundation_I::Execute_Interact(Target, Interactor, Hit);
+	UGorgeousInteractionFoundation::NotifyPlayerInteraction(Interactor, *Target, Tag);
 	return true;
 }
 

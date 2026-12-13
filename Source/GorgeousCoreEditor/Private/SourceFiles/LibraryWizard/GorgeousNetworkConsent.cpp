@@ -9,6 +9,7 @@
 |          that is not affiliated with Epic Games in any capacity.          |
 <==========================================================================*/
 #include "LibraryWizard/GorgeousNetworkConsent.h"
+#include "EditorToolkit/GorgeousEditorToolkit.h"
 
 //<=============================--- Includes ---=============================>
 //<--------------------------=== Module Includes ===------------------------->
@@ -224,6 +225,7 @@ namespace
 				SNew(SBox).MaxDesiredHeight(170.f)
 				[
 					SNew(SScrollBox)
+					.ScrollBarStyle(&FGorgeousEditorToolkitStyle::GetScrollBarStyle())
 					+ SScrollBox::Slot()
 					[
 						SNew(SVerticalBox)
@@ -255,7 +257,7 @@ namespace
 						"Allow Gorgeous Core to contact the Gorgeous API for catalog, updates and downloads? Update checks include plugin names, versions and source checksums."))]
 					+ SVerticalBox::Slot().AutoHeight()
 					[SNew(SBox).MinDesiredHeight(120.f).MaxDesiredHeight(260.f)
-						[SNew(SScrollBox) + SScrollBox::Slot()[Preferences]]]
+						[SNew(SScrollBox).ScrollBarStyle(&FGorgeousEditorToolkitStyle::GetScrollBarStyle()) + SScrollBox::Slot()[Preferences]]]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)
 					[DataDetails]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 8)

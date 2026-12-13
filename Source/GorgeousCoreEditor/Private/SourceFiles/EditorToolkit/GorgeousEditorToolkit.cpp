@@ -9,6 +9,7 @@
 |          that is not affiliated with Epic Games in any capacity.          |
 <==========================================================================*/
 #include "EditorToolkit/GorgeousEditorToolkit.h"
+#include "EditorToolkit/GorgeousEditorToolkitInspector.h"
 
 //<=============================--- Includes ---=============================>
 //<--------------------------=== Engine Includes ===------------------------->
@@ -124,20 +125,62 @@ const FButtonStyle& FGorgeousEditorToolkitStyle::GetButtonStyle()
 	return ButtonStyle;
 }
 
+const FScrollBarStyle& FGorgeousEditorToolkitStyle::GetScrollBarStyle()
+{
+	static const FScrollBarStyle Style = []
+	{
+		FScrollBarStyle Scroll = FAppStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar");
+		const FSlateRoundedBoxBrush Track(GetBackground(), 4.f);
+		Scroll.SetHorizontalBackgroundImage(Track).SetVerticalBackgroundImage(Track)
+			.SetNormalThumbImage(FSlateRoundedBoxBrush(FLinearColor(.13f, .22f, .26f), 4.f))
+			.SetHoveredThumbImage(FSlateRoundedBoxBrush(FLinearColor(.14f, .58f, .52f), 4.f))
+			.SetDraggedThumbImage(FSlateRoundedBoxBrush(GetAccent(), 4.f))
+			.SetThickness(8.f);
+		return Scroll;
+	}();
+	return Style;
+}
+
+const FSplitterStyle& FGorgeousEditorToolkitStyle::GetSplitterStyle()
+{
+	static const FSplitterStyle Style = FSplitterStyle()
+		.SetHandleNormalBrush(FSlateRoundedBoxBrush(FLinearColor(.065f, .105f, .13f), 2.f))
+		.SetHandleHighlightBrush(FSlateRoundedBoxBrush(GetAccent(), 2.f));
+	return Style;
+}
+
+const FDockTabStyle& FGorgeousEditorToolkitStyle::GetDockTabStyle()
+{
+	static const FDockTabStyle Style = []
+	{
+		FDockTabStyle Tab = FAppStyle::Get().GetWidgetStyle<FDockTabStyle>("Docking.Tab");
+		const FVector4 Corners(5., 5., 0., 0.);
+		Tab.SetNormalBrush(FSlateRoundedBoxBrush(GetSurface(), Corners))
+			.SetHoveredBrush(FSlateRoundedBoxBrush(FLinearColor(.07f, .11f, .15f), Corners))
+			.SetForegroundBrush(FSlateRoundedBoxBrush(FLinearColor(.035f, .13f, .125f), Corners, GetAccent().CopyWithNewOpacity(.65f), 1.f))
+			.SetTabWellBrush(FSlateColorBrush(GetBackground()))
+			.SetContentAreaBrush(FSlateColorBrush(GetSurface()))
+			.SetNormalForegroundColor(GetMuted()).SetForegroundForegroundColor(GetText())
+			.SetActiveForegroundColor(GetText()).SetHoveredForegroundColor(GetText());
+		return Tab;
+	}();
+	return Style;
+}
+
 const FComboButtonStyle& FGorgeousEditorToolkitStyle::GetComboButtonStyle()
 {
 	static const FComboButtonStyle ComboButtonStyle = []
 	{
 		FComboButtonStyle Style = FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ComboButton");
 		FButtonStyle Trigger = GetButtonStyle();
-		Trigger.SetNormal(FSlateRoundedBoxBrush(GetBackground(), 5.f, GetElevated(), 1.f))
+		Trigger.SetNormal(FSlateRoundedBoxBrush(GetBackground(), 5.f, FLinearColor(.08f, .12f, .16f), 1.f))
 			.SetHovered(FSlateRoundedBoxBrush(GetSurface(), 5.f, GetAccent().CopyWithNewOpacity(0.6f), 1.f))
 			.SetPressed(FSlateRoundedBoxBrush(GetSurface(), 5.f, GetAccent(), 1.5f))
 			.SetNormalPadding(FMargin(8.f, 3.f))
 			.SetPressedPadding(FMargin(8.f, 3.f));
 		Style.SetButtonStyle(Trigger)
 			.SetContentPadding(FMargin(10.f, 7.f))
-			.SetMenuBorderBrush(FSlateRoundedBoxBrush(GetSurface(), 6.f, GetElevated(), 1.f))
+			.SetMenuBorderBrush(FSlateRoundedBoxBrush(GetSurface(), 6.f, FLinearColor(.12f, .24f, .26f), 1.f))
 			.SetMenuBorderPadding(FMargin(6.f))
 			.SetDownArrowPadding(FMargin(10.f, 0.f, 0.f, 0.f));
 		Style.DownArrowImage.TintColor = GetAccent();
@@ -157,13 +200,32 @@ const FComboBoxStyle& FGorgeousEditorToolkitStyle::GetComboBoxStyle()
 	return ComboBoxStyle;
 }
 
+const FTableRowStyle& FGorgeousEditorToolkitStyle::GetComboRowStyle()
+{
+	static const FTableRowStyle Style = []
+	{
+		FTableRowStyle Row = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("ComboBox.Row");
+		const FSlateRoundedBoxBrush Surface(GetSurface(), 4.f);
+		const FSlateRoundedBoxBrush Hovered(FMath::Lerp(GetSurface(), GetAccent(), .12f), 4.f);
+		const FSlateRoundedBoxBrush Selected(FMath::Lerp(GetSurface(), GetAccent(), .22f), 4.f);
+		Row.SetEvenRowBackgroundBrush(Surface).SetOddRowBackgroundBrush(Surface)
+			.SetEvenRowBackgroundHoveredBrush(Hovered).SetOddRowBackgroundHoveredBrush(Hovered)
+			.SetActiveBrush(Selected).SetActiveHoveredBrush(Selected)
+			.SetInactiveBrush(Hovered).SetInactiveHoveredBrush(Selected)
+			.SetSelectorFocusedBrush(FSlateRoundedBoxBrush(FLinearColor::Transparent, 4.f, GetAccent(), 1.f))
+			.SetTextColor(GetText()).SetSelectedTextColor(GetText());
+		return Row;
+	}();
+	return Style;
+}
+
 const FEditableTextBoxStyle& FGorgeousEditorToolkitStyle::GetEditableTextBoxStyle()
 {
 	static const FEditableTextBoxStyle Style = []
 	{
 		FEditableTextBoxStyle Field = FAppStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox");
-		Field.SetBackgroundImageNormal(FSlateRoundedBoxBrush(GetBackground(), 5.f, GetElevated(), 1.f))
-			.SetBackgroundImageHovered(FSlateRoundedBoxBrush(GetSurface(), 5.f, GetMuted().CopyWithNewOpacity(0.55f), 1.f))
+		Field.SetBackgroundImageNormal(FSlateRoundedBoxBrush(GetBackground(), 5.f, FLinearColor(.08f, .12f, .16f), 1.f))
+			.SetBackgroundImageHovered(FSlateRoundedBoxBrush(GetSurface(), 5.f, FLinearColor(.16f, .27f, .31f), 1.f))
 			.SetBackgroundImageFocused(FSlateRoundedBoxBrush(GetSurface(), 5.f, GetAccent(), 1.5f))
 			.SetBackgroundImageReadOnly(FSlateRoundedBoxBrush(GetBackground(), 5.f))
 			.SetPadding(FMargin(9.f, 6.f))
@@ -208,7 +270,9 @@ TSharedRef<SWidget> FGorgeousEditorToolkit::MakeWorkspace(TSharedRef<SWidget> Pr
 	if (Workspace.Library || Workspace.Inspector)
 	{
 		const TSharedRef<SSplitter> Columns = SNew(SSplitter)
-			.PhysicalSplitterHandleSize(8.f);
+			.Style(&FGorgeousEditorToolkitStyle::GetSplitterStyle())
+			.PhysicalSplitterHandleSize(FGorgeousEditorToolkitStyle::SplitterHandleSize)
+			.HitDetectionSplitterHandleSize(FGorgeousEditorToolkitStyle::SplitterHitSize);
 		if (Workspace.Library)
 		{
 			Columns->AddSlot().Value(0.19f).MinSize(180.f)
@@ -226,7 +290,7 @@ TSharedRef<SWidget> FGorgeousEditorToolkit::MakeWorkspace(TSharedRef<SWidget> Pr
 		{
 			Columns->AddSlot().Value(0.26f).MinSize(220.f)
 			[
-				WrapPanel(Workspace.Inspector.ToSharedRef())
+				FGorgeousEditorToolkitInspector::WrapDetails(Workspace.Inspector.ToSharedRef())
 			];
 		}
 		Content = Columns;

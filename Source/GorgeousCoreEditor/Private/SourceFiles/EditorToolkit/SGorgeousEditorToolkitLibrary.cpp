@@ -9,6 +9,9 @@
 |          that is not affiliated with Epic Games in any capacity.          |
 <==========================================================================*/
 #include "EditorToolkit/SGorgeousEditorToolkitLibrary.h"
+#include "EdGraph/EdGraphSchema.h"
+#include "GraphEditor.h"
+#include "SGraphPanel.h"
 
 //<=============================--- Includes ---=============================>
 //<--------------------------=== Module Includes ===------------------------->
@@ -18,8 +21,11 @@
 //<--------------------------=== Engine Includes ===------------------------->
 #include "Algo/AllOf.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "EdGraph/EdGraph.h"
+#include "GraphEditorDragDropAction.h"
 #include "Input/Events.h"
 #include "InputCoreTypes.h"
+#include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
@@ -39,6 +45,66 @@
 
 namespace
 {
+	bool CanPlace(const UEdGraph& Graph)
+	{
+		const TSharedPtr<SGraphEditor> Editor = SGraphEditor::FindGraphEditorForGraph(&Graph);
+		const SGraphPanel* Panel = Editor ? Editor->GetGraphPanel() : nullptr;
+		return Graph.bEditable && (!Panel || Panel->IsGraphEditable());
+	}
+
+	struct FLibraryPlacementAction final : FEdGraphSchemaAction
+	{
+		explicit FLibraryPlacementAction(const FGorgeousEditorToolkitLibraryEntry& InEntry)
+			: FEdGraphSchemaAction(InEntry.Group, InEntry.Label, InEntry.Description, 0), Entry(InEntry) {}
+
+		virtual const FSlateBrush* GetPaletteIcon() const override { return Entry.Icon; }
+
+		virtual UEdGraphNode* PerformAction(UEdGraph* Graph, UEdGraphPin* Pin, const FVector2f& Position, bool bSelectNewNode) override
+		{
+			if (Graph && !Pin && Entry.PlacementTarget.Get() == Graph && CanPlace(*Graph))
+			{
+				Entry.Placement.ExecuteIfBound(Position);
+			}
+			return nullptr;
+		}
+
+		FGorgeousEditorToolkitLibraryEntry Entry;
+	};
+
+	class FLibraryGraphPlacement final : public FGraphEditorDragDropAction
+	{
+	public:
+		DRAG_DROP_OPERATOR_TYPE(FLibraryGraphPlacement, FGraphEditorDragDropAction)
+		using FGraphEditorDragDropAction::Construct;
+
+		FLibraryGraphPlacement(UEdGraph& Graph, FText InLabel, FGorgeousEditorToolkitLibraryEntry::FOnGraphPlacement InAction)
+			: Target(&Graph), Label(MoveTemp(InLabel)), Action(MoveTemp(InAction))
+		{
+		}
+
+		virtual void HoverTargetChanged() override
+		{
+			SetDropTargetValid(Target.IsValid() && Target.Get() == GetHoveredGraph() && Action.IsBound());
+			SetSimpleFeedbackMessage(FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.NewNode")), FLinearColor::White, Label);
+		}
+
+		virtual FReply DroppedOnPanel(const TSharedRef<SWidget>& Panel, const FVector2f& ScreenPosition,
+			const FVector2f& GraphPosition, UEdGraph& Graph) override
+		{
+			if (Target.Get() != &Graph || !CanPlace(Graph) || !Action.IsBound())
+			{
+				return FReply::Unhandled();
+			}
+			Action.Execute(GraphPosition);
+			return FReply::Handled();
+		}
+
+	private:
+		TWeakObjectPtr<UEdGraph> Target;
+		FText Label;
+		FGorgeousEditorToolkitLibraryEntry::FOnGraphPlacement Action;
+	};
+
 	using FLibraryStyle = FGorgeousEditorToolkitStyle;
 
 	const FButtonStyle& GetLibraryCardButtonStyle()
@@ -274,6 +340,36 @@ namespace
 }
 
 //=============================================================================
+// FGorgeousEditorToolkitLibraryEntry Implementation
+//=============================================================================
+
+void FGorgeousEditorToolkitLibraryEntry::BindGraphPlacement(UEdGraph& TargetGraph, FOnGraphPlacement OnPlace)
+{
+	PlacementTarget = &TargetGraph;
+	Placement = MoveTemp(OnPlace);
+	OnDragDetected.BindLambda([Target = PlacementTarget, DragLabel = Label, Action = Placement]
+		(FName, const FGeometry&, const FPointerEvent&)
+	{
+		UEdGraph* Graph = Target.Get();
+		if (!Graph || !Action.IsBound())
+		{
+			return FReply::Unhandled();
+		}
+		const TSharedRef<FLibraryGraphPlacement> Drag = MakeShared<FLibraryGraphPlacement>(*Graph, DragLabel, Action);
+		Drag->Construct();
+		return FReply::Handled().BeginDragDrop(Drag);
+	});
+}
+
+void FGorgeousEditorToolkitLibraryEntry::AddPlacementToMenu(FGraphContextMenuBuilder& Builder) const
+{
+	if (PlacementTarget.IsValid() && PlacementTarget.Get() == Builder.CurrentGraph && Placement.IsBound() && CanPlace(*PlacementTarget.Get()))
+	{
+		Builder.AddAction(MakeShared<FLibraryPlacementAction>(*this));
+	}
+}
+
+//=============================================================================
 // SGorgeousEditorToolkitLibrary Implementation
 //=============================================================================
 
@@ -281,7 +377,8 @@ void SGorgeousEditorToolkitLibrary::Construct(const FArguments& InArgs)
 {
 	Compact = InArgs._Compact;
 	const TAttribute<FText> Title = InArgs._Title.IsSet() ? InArgs._Title : TAttribute<FText>(LOCTEXT("Title", "Library"));
-	SAssignNew(EntriesScrollBox, SScrollBox);
+	SAssignNew(EntriesScrollBox, SScrollBox)
+		.ScrollBarStyle(&FGorgeousEditorToolkitStyle::GetScrollBarStyle());
 
 	const TSharedRef<SVerticalBox> Layout = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(3.f, 0.f, 3.f, 8.f)

@@ -9,6 +9,8 @@
 |          that is not affiliated with Epic Games in any capacity.          |
 <==========================================================================*/
 #include "ModuleCore/GorgeousCoreSettingsPages.h"
+#include "EditorToolkit/GorgeousEditorToolkit.h"
+#include "EditorToolkit/GorgeousEditorToolkitInspector.h"
 
 //<=============================--- Includes ---=============================>
 //<--------------------------=== Module Includes ===------------------------->
@@ -211,8 +213,7 @@ namespace
 		Args.bShowScrollBar = false;
 		Args.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 
-		auto& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		const TSharedRef<IDetailsView> Details = PropertyEditor.CreateDetailView(Args);
+		const TSharedRef<IDetailsView> Details = FGorgeousEditorToolkitInspector::CreateDetailsView(Args);
 		InitializeCoreSettingsView(*Details);
 		if (ViewId == GorgeousCoreSettingsPages::EditorDiagnosticsViewId)
 		{
@@ -225,7 +226,8 @@ namespace
 		Details->OnFinishedChangingProperties().AddWeakLambda(&Settings,
 			[&Settings](const FPropertyChangedEvent&) { SaveCoreSettings(Settings); });
 
-		TSharedRef<SWidget> Body = Details;
+		const TSharedRef<SWidget> StyledDetails = FGorgeousEditorToolkitInspector::WrapDetails(Details);
+		TSharedRef<SWidget> Body = StyledDetails;
 		if (auto* Library = Cast<UGorgeousLibrarySettings>(&Settings))
 		{
 			Body = SNew(SVerticalBox)
@@ -244,13 +246,13 @@ namespace
 						return FReply::Handled();
 					})
 				]
-				+ SVerticalBox::Slot().AutoHeight()[Details];
+				+ SVerticalBox::Slot().AutoHeight()[StyledDetails];
 		}
 		if (!System.IsNone())
 		{
 			const TSharedRef<SVerticalBox> Authored = SNew(SVerticalBox);
 			Body = SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()[Details]
+				+ SVerticalBox::Slot().AutoHeight()[StyledDetails]
 				+ SVerticalBox::Slot().AutoHeight()[Authored];
 			CoreNativeSystemSettingsBodies.Add(System, Authored);
 		}
@@ -285,7 +287,7 @@ namespace
 		TArray<FAssetData> Assets;
 		Registry.GetAssetsByClass(UGeneralSystemConfiguration_PDA::StaticClass()->GetClassPathName(), Assets, true);
 		Assets.Sort([](const FAssetData& A, const FAssetData& B) { return A.PackageName.LexicalLess(B.PackageName); });
-		auto& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
 		for (const FAssetData& Asset : Assets)
 		{
 			auto* Configuration = Cast<UGeneralSystemConfiguration_PDA>(Asset.GetAsset());
@@ -302,7 +304,7 @@ namespace
 			Args.bAllowSearch = false;
 			Args.bShowOptions = false;
 			Args.bShowScrollBar = false;
-			const auto Details = PropertyEditor.CreateStructureDetailView(Args, FStructureDetailsViewArgs(), nullptr);
+			const auto Details = FGorgeousEditorToolkitInspector::CreateStructureDetailsView(Args, FStructureDetailsViewArgs(), nullptr);
 			if (IDetailsView* View = Details->GetDetailsView()) InitializeCoreSettingsView(*View);
 			Details->SetStructureData(Scope);
 			if (IDetailsView* View = Details->GetDetailsView()) CollapseInitialCoreSettingsTree(*View);
@@ -325,11 +327,11 @@ namespace
 			const auto Destination = NativeBody ? NativeBody->Pin() : nullptr;
 			if (Destination)
 			{
-				Destination->AddSlot().AutoHeight()[Widget.ToSharedRef()];
+				Destination->AddSlot().AutoHeight()[FGorgeousEditorToolkitInspector::WrapDetails(Widget.ToSharedRef())];
 			}
 			else
 			{
-				const auto Area = MakeCoreSettingsArea(FText::FromName(System), Widget.ToSharedRef());
+				const auto Area = MakeCoreSettingsArea(FText::FromName(System), FGorgeousEditorToolkitInspector::WrapDetails(Widget.ToSharedRef()));
 				AuthoredBody->AddSlot().AutoHeight().Padding(6.f, 3.f)[Area];
 				CoreAuthoredSettingsGroups.Add(System, Area);
 			}
@@ -450,10 +452,14 @@ void GorgeousCoreSettingsPages::Register(ISettingsModule& Settings)
 		Settings.RegisterSettings(CoreProjectContainer, CoreSettingsCategory, Id, Title, Description, Page);
 	};
 
-	const TSharedRef<SScrollBox> General = SNew(SScrollBox);
-	const TSharedRef<SScrollBox> Debugging = SNew(SScrollBox);
-	const TSharedRef<SScrollBox> Systems = SNew(SScrollBox);
-	const TSharedRef<SScrollBox> AutoReplication = SNew(SScrollBox);
+	const TSharedRef<SScrollBox> General = SNew(SScrollBox)
+		.ScrollBarStyle(&FGorgeousEditorToolkitStyle::GetScrollBarStyle());
+	const TSharedRef<SScrollBox> Debugging = SNew(SScrollBox)
+		.ScrollBarStyle(&FGorgeousEditorToolkitStyle::GetScrollBarStyle());
+	const TSharedRef<SScrollBox> Systems = SNew(SScrollBox)
+		.ScrollBarStyle(&FGorgeousEditorToolkitStyle::GetScrollBarStyle());
+	const TSharedRef<SScrollBox> AutoReplication = SNew(SScrollBox)
+		.ScrollBarStyle(&FGorgeousEditorToolkitStyle::GetScrollBarStyle());
 	CoreSystemsScrollBox = Systems;
 
 	struct FSettingsGroup
