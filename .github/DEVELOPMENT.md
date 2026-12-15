@@ -222,3 +222,17 @@ Check the [Issues](https://github.com/Epic-Nova/Gorgeous-Core/issues), ask quest
 
 Whether you're just using the plugin or helping us build it — welcome aboard.
 Thanks for being part of the **Gorgeous Core** journey! 🌌
+## Discoverable example packs
+
+Content examples can ship independently of Core. Install each pack as
+`Content/GorgeousExamples/<PackId>`. Place a Blueprint Function Library named
+`BP_ExampleEntry` directly in that folder. Define a public `InvokeExample` function
+with one Object Reference input named `WorldContextObject` and no output. Use the
+provided world to open a level or start an example flow.
+
+In a local development play session, run `Gorgeous.Examples.List` to discover
+installed packs and `Gorgeous.Examples.Open <PackId>` to invoke a pack's hook.
+A standalone development launch can use `-GorgeousExample=<PackId>` to start the
+pack automatically. Add the example assets to your cook if they should be available
+from a cooked development build. Projects without Core can call the Blueprint
+function directly.
