@@ -15,6 +15,7 @@ using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
+using System.Text.Json;
 using EpicGames.Core;
 
 #nullable enable
@@ -28,7 +29,7 @@ public class GorgeousBuildPipeline : ModuleRules
 	/// </summary>
 	public static void ConfigureModuleDefinitions(ModuleRules Module, ReadOnlyTargetRules Target)
 	{
-		GorgeousBuildDiagnostics.PrepareModule(Module.ModuleDirectory, Target.Configuration);
+		if (!Target.bGenerateProjectFiles) GorgeousBuildDiagnostics.PrepareModule(Module.ModuleDirectory, Target.Configuration);
 		var definitions = GorgeousModuleDefinitions.ForModule(Module.Name, GorgeousPluginAvailability.ForTarget(Target));
 		foreach (string definition in definitions.PublicDefinitions)
 			if (!Module.PublicDefinitions.Contains(definition)) Module.PublicDefinitions.Add(definition);
@@ -40,8 +41,7 @@ public class GorgeousBuildPipeline : ModuleRules
 	{
 		PrivateDependencyModuleNames.AddRange(new string[] { "Core" });
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		OptimizeCode = CodeOptimization.InShippingBuildsOnly;
-		
+
 		// This module acts purely as a carrier for the Build Rules.
 		// It has no code to compile.
 		bUsePrecompiled = false;
@@ -120,18 +120,26 @@ public static class GorgeousModuleDefinitions
 /// <summary>Traverses only authored rule/source trees, stopping at module boundaries by default.</summary>
 internal static class GorgeousRuleFiles
 {
-	public static IEnumerable<string> Enumerate(string Root, string Pattern, bool StopAtMatchingDirectory = true)
+	public static IEnumerable<string> Enumerate(string Root, string Pattern, bool StopAtMatchingDirectory = true, Action<string>? visitDirectory = null)
 	{
-		if (!Directory.Exists(Root)) yield break;
 		var ignored = new HashSet<string>(new[] { "Intermediate", "Binaries", "Saved", "Content", "Resources", "node_modules", ".git", ".diversion", ".codex", ".kilo" }, StringComparer.OrdinalIgnoreCase);
 		var pending = new Stack<string>(); pending.Push(Root);
 		while (pending.Count > 0)
 		{
 			string directory = pending.Pop();
 			string[] files, children;
-			try { files = Directory.GetFiles(directory, Pattern, SearchOption.TopDirectoryOnly); children = Directory.GetDirectories(directory); }
-			catch (IOException) { continue; }
-			catch (UnauthorizedAccessException) { continue; }
+			try
+			{
+				bool exists = Directory.Exists(directory);
+				files = exists ? Directory.GetFiles(directory, Pattern) : Array.Empty<string>();
+				if (StopAtMatchingDirectory && files.Length > 0) children = Array.Empty<string>();
+				else
+				{
+					visitDirectory?.Invoke(directory);
+					children = exists ? Directory.GetDirectories(directory) : Array.Empty<string>();
+				}
+			}
+			catch (Exception ex) when (visitDirectory == null && (ex is IOException || ex is UnauthorizedAccessException)) { continue; }
 			foreach (string file in files) yield return file;
 			if (StopAtMatchingDirectory && files.Length > 0) continue;
 			foreach (string child in children)
@@ -254,7 +262,6 @@ public static class GorgeousPluginAvailability
 internal sealed class GorgeousInferredDependencyGraph
 {
 	private readonly Dictionary<string, string> CachePaths;
-	private readonly Dictionary<string, (long Ticks, long Length)> Stamps = new(StringComparer.OrdinalIgnoreCase);
 	private readonly Dictionary<string, List<string>> Edges = new(StringComparer.OrdinalIgnoreCase);
 	private readonly Dictionary<string, bool> Answers = new(StringComparer.OrdinalIgnoreCase);
 	private readonly object Gate = new();
@@ -262,33 +269,27 @@ internal sealed class GorgeousInferredDependencyGraph
 
 	public GorgeousInferredDependencyGraph(Dictionary<string, string> Paths) { CachePaths = Paths; }
 
-	// Refresh once per module scan, and only reread files changed by another module/build.
-	public void Refresh()
+	// Only probe modules reachable from an actual include. A later scan publishes
+	// its edges through Replace even if its cache directory is read-only.
+	private List<string> DependenciesOf(string module)
 	{
-		lock (Gate)
-			foreach (var pair in CachePaths)
+		if (Edges.TryGetValue(module, out var cached)) return cached;
+		var dependencies = new List<string>();
+		try
+		{
+			if (CachePaths.TryGetValue(module, out var path) && File.Exists(path))
 			{
-				try
+				++CacheReadCount;
+				if (JsonObject.TryRead(new FileReference(path), out var cache))
 				{
-					var info = new FileInfo(pair.Value);
-					var stamp = info.Exists ? (info.LastWriteTimeUtc.Ticks, info.Length) : (-1L, -1L);
-					if (Stamps.TryGetValue(pair.Key, out var previous) && previous == stamp) continue;
-					Stamps[pair.Key] = stamp;
-					var dependencies = new List<string>();
-					if (info.Exists)
-					{
-						++CacheReadCount;
-						if (JsonObject.TryRead(new FileReference(pair.Value), out var cache))
-						{
-							if (cache.TryGetStringArrayField("PublicDependencies", out var publicNames)) dependencies.AddRange(publicNames);
-							if (cache.TryGetStringArrayField("PrivateDependencies", out var privateNames)) dependencies.AddRange(privateNames);
-						}
-					}
-					Replace(pair.Key, dependencies);
+					if (cache.TryGetStringArrayField("PublicDependencies", out var pub)) dependencies.AddRange(pub);
+					if (cache.TryGetStringArrayField("PrivateDependencies", out var priv)) dependencies.AddRange(priv);
 				}
-				catch (IOException) { Stamps.Remove(pair.Key); Replace(pair.Key, Array.Empty<string>()); }
-				catch (UnauthorizedAccessException) { Stamps.Remove(pair.Key); Replace(pair.Key, Array.Empty<string>()); }
 			}
+		}
+		catch (IOException) { }
+		catch (UnauthorizedAccessException) { }
+		return Edges[module] = dependencies;
 	}
 
 	public void Replace(string Module, IEnumerable<string> Dependencies)
@@ -313,7 +314,7 @@ internal sealed class GorgeousInferredDependencyGraph
 				string current = pending.Pop();
 				if (!visited.Add(current)) continue;
 				if (current.Equals(Module, StringComparison.OrdinalIgnoreCase)) return Answers[key] = true;
-				if (Edges.TryGetValue(current, out var dependencies)) foreach (string dependency in dependencies) pending.Push(dependency);
+				foreach (string dependency in DependenciesOf(current)) pending.Push(dependency);
 			}
 			return Answers[key] = false;
 		}
@@ -536,26 +537,15 @@ public abstract class GorgeousModuleRules : ModuleRules
 		ApplyAutoDependencies(Settings);
 		// Resolve all conditional compile contracts before parsing module includes.
 		GorgeousBuildPipeline.ConfigureModuleDefinitions(this, Target);
-		if (IsInferredDependencyScanEnabled(Settings))
-		{
-			ApplyInferredDependencies(Settings);
-		}
-		else
-		{
-			// Opt-out freezes the last resolved dependency graph instead of removing
-			// dependencies from Build.cs. A missing cache is generated exactly once.
-		ApplyFrozenInferredDependencies(Settings);
-		}
+		ApplyInferredDependencies(Settings, frozen: !IsInferredDependencyScanEnabled(Settings));
 		ApplyAutoIncludePaths(Settings);
-        PublicAdditionalLibraries.AddRange(Settings.AdditionalLibraries);
-        foreach(var library in Settings.AdditionalDynamicLibraries)
-        {
-            PublicDelayLoadDLLs.Add(Path.GetFileName(library));
-            RuntimeDependencies.Add(library.Contains("$(",StringComparison.Ordinal) || Path.IsPathRooted(library)
-                ? library : Path.GetFullPath(Path.Combine(ModuleDirectory,library)));
-        }
-
-		OptimizeCode = CodeOptimization.InShippingBuildsOnly;
+		PublicAdditionalLibraries.AddRange(Settings.AdditionalLibraries);
+		foreach (var library in Settings.AdditionalDynamicLibraries)
+		{
+			PublicDelayLoadDLLs.Add(Path.GetFileName(library));
+			RuntimeDependencies.Add(library.Contains("$(", StringComparison.Ordinal) || Path.IsPathRooted(library)
+				? library : Path.GetFullPath(Path.Combine(ModuleDirectory, library)));
+		}
 	}
 
 	/// <summary>
@@ -584,105 +574,63 @@ public abstract class GorgeousModuleRules : ModuleRules
 		}
 	}
 
-	private bool IsPathExcluded(string path, GorgeousBuildSettings Settings)
+	// One traversal supplies the signature, include paths and the source scan.
+	// UBT may evaluate the same module for several project configurations.
+	private sealed class SourceTree
 	{
-		if (Settings.IncludePathsToExclude != null)
+		public readonly List<string> IncludePaths = new();
+		public readonly List<string> Files = new();
+		public readonly string Signature = "";
+
+		public SourceTree(string root)
 		{
-			foreach (var exclude in Settings.IncludePathsToExclude)
+			if (!Directory.Exists(root)) return;
+			var stamps = new List<string>();
+			var hidden = new HashSet<string>();
+			IncludePaths.Add(root);
+			foreach (var entry in new DirectoryInfo(root).EnumerateFileSystemInfos("*", SearchOption.AllDirectories))
 			{
-				if (path.IndexOf(exclude, StringComparison.OrdinalIgnoreCase) >= 0)
+				if (entry is DirectoryInfo)
 				{
-					return true;
+					IncludePaths.Add(entry.FullName);
+				}
+				else if (entry.Name.Equals(".noexpose", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+					hidden.Add(Path.GetDirectoryName(entry.FullName)!);
+				else if (entry is FileInfo file && file.Extension.ToLowerInvariant() is ".h" or ".hpp" or ".inl" or ".cpp")
+				{
+					Files.Add(file.FullName);
+					stamps.Add($"{file.FullName}|{file.LastWriteTimeUtc.Ticks}|{file.Length}");
 				}
 			}
+			if (hidden.Count != 0) IncludePaths.RemoveAll(path => path != root && hidden.Contains(path));
+			stamps.Sort(StringComparer.Ordinal);
+			Signature = HashText(string.Join("\n", stamps));
 		}
-
-		// Also support .noexpose marker file
-		if (File.Exists(Path.Combine(path, ".noexpose")))
-		{
-			return true;
-		}
-
-		return false;
 	}
 
-	private void AddIncludePathsRecursively(string BaseDir, GorgeousBuildSettings Settings, bool bIsPublic)
+	private static readonly Dictionary<string, Lazy<SourceTree>> SourceTrees = new();
+	private SourceTree Sources(string folder)
 	{
-		if (!Directory.Exists(BaseDir)) return;
-
-		var allDirs = Directory.GetDirectories(BaseDir, "*", SearchOption.AllDirectories);
-		var validDirs = new List<string> { BaseDir }; // Always add the base Public/Private dir
-
-		foreach (var dir in allDirs)
+		string path = Path.Combine(ModuleDirectory, folder);
+		Lazy<SourceTree> tree;
+		lock (SourceTrees)
 		{
-			if (!IsPathExcluded(dir, Settings))
-			{
-				validDirs.Add(dir);
-			}
+			if (!SourceTrees.TryGetValue(path, out tree!)) SourceTrees[path] = tree = new Lazy<SourceTree>(() => new SourceTree(path));
 		}
-
-		if (bIsPublic)
-		{
-			PublicIncludePaths.AddRange(validDirs);
-		}
-		else
-		{
-			PrivateIncludePaths.AddRange(validDirs);
-		}
-
-		// Include paths remain active in every configuration; diagnostic output does not.
-		if (!GorgeousBuildDiagnostics.IsEnabled(Target.Configuration)) return;
-		var debugFile = Path.Combine(ModuleDirectory, "Intermediate", "GorgeousIncludeDebug.json");
-		var debugDir = Path.GetDirectoryName(debugFile);
-		// Directory creation is handled by TryWriteAllLines.
-
-		var dict = new Dictionary<string, List<string>>();
-		if (File.Exists(debugFile))
-		{
-			try
-			{
-				var content = File.ReadAllText(debugFile);
-				var match = Regex.Match(content, "\"PublicIncludePaths\"\\s*:\\s*\\[(.*?)\\],\\s*\"PrivateIncludePaths\"\\s*:\\s*\\[(.*?)\\]", RegexOptions.Singleline);
-				if (match.Success)
-				{
-					dict["PublicIncludePaths"] = Regex.Matches(match.Groups[1].Value, "\"([^\"]+)\"").Cast<Match>().Select(m => m.Groups[1].Value).ToList();
-					dict["PrivateIncludePaths"] = Regex.Matches(match.Groups[2].Value, "\"([^\"]+)\"").Cast<Match>().Select(m => m.Groups[1].Value).ToList();
-				}
-			}
-			catch (Exception) { }
-		}
-
-		if (!dict.ContainsKey("PublicIncludePaths")) dict["PublicIncludePaths"] = new List<string>();
-		if (!dict.ContainsKey("PrivateIncludePaths")) dict["PrivateIncludePaths"] = new List<string>();
-
-		if (bIsPublic) dict["PublicIncludePaths"].AddRange(validDirs);
-		else dict["PrivateIncludePaths"].AddRange(validDirs);
-
-		dict["PublicIncludePaths"] = dict["PublicIncludePaths"].Distinct().ToList();
-		dict["PrivateIncludePaths"] = dict["PrivateIncludePaths"].Distinct().ToList();
-
-		var output = new List<string>();
-		output.Add("{");
-		output.Add("  \"PublicIncludePaths\": [");
-		for (int i = 0; i < dict["PublicIncludePaths"].Count; i++)
-			output.Add($"    \"{dict["PublicIncludePaths"][i].Replace("\\", "/")}\"{(i < dict["PublicIncludePaths"].Count - 1 ? "," : "")}");
-		output.Add("  ],");
-		output.Add("  \"PrivateIncludePaths\": [");
-		for (int i = 0; i < dict["PrivateIncludePaths"].Count; i++)
-			output.Add($"    \"{dict["PrivateIncludePaths"][i].Replace("\\", "/")}\"{(i < dict["PrivateIncludePaths"].Count - 1 ? "," : "")}");
-		output.Add("  ]");
-		output.Add("}");
-
-		TryWriteAllLines(debugFile, output);
+		return tree.Value;
 	}
 
-	private void ApplyAutoIncludePaths(GorgeousBuildSettings Settings)
+	private void ApplyAutoIncludePaths(GorgeousBuildSettings settings)
 	{
-		var publicPath = Path.Combine(ModuleDirectory, "Public");
-		var privatePath = Path.Combine(ModuleDirectory, "Private");
-
-		AddIncludePathsRecursively(publicPath, Settings, true);
-		AddIncludePathsRecursively(privatePath, Settings, false);
+		string[] Paths(string folder) => Sources(folder).IncludePaths.Where((path, i) =>
+			i == 0 || settings.IncludePathsToExclude?.Any(exclude => path.Contains(exclude, StringComparison.OrdinalIgnoreCase)) != true).ToArray();
+		var publicPaths = Paths("Public");
+		var privatePaths = Paths("Private");
+		PublicIncludePaths.AddRange(publicPaths);
+		PrivateIncludePaths.AddRange(privatePaths);
+		if (Target.bGenerateProjectFiles || !GorgeousBuildDiagnostics.IsEnabled(Target.Configuration)) return;
+		TryWriteAllLines(Path.Combine(ModuleDirectory, "Intermediate", "GorgeousIncludeDebug.json"),
+			new[] { JsonSerializer.Serialize(new { PublicIncludePaths = publicPaths, PrivateIncludePaths = privatePaths }) });
 	}
 
 	protected void AddPrivateDependency(IEnumerable<string> Modules)
@@ -736,7 +684,7 @@ public abstract class GorgeousModuleRules : ModuleRules
 	/// <summary>Writes the actual public and private definitions used by this module.</summary>
 	protected void WriteDefinitionDebugReport()
 	{
-		if (!GorgeousBuildDiagnostics.IsEnabled(Target.Configuration)) return;
+		if (Target.bGenerateProjectFiles || !GorgeousBuildDiagnostics.IsEnabled(Target.Configuration)) return;
 		string path = Path.Combine(ModuleDirectory, "Intermediate", "GorgeousMacroDebug.json");
 		string contents = System.Text.Json.JsonSerializer.Serialize(new {
 			Module = Name,
@@ -777,234 +725,97 @@ public abstract class GorgeousModuleRules : ModuleRules
 	// Deep Dependency Resolution
 	// --------------------------------------------------------------------------------
 
-	private void ApplyInferredDependencies(GorgeousBuildSettings Settings)
+	// Publish only complete snapshots, even when parallel UBT invocations share Intermediate.
+	private static void WriteSnapshot(string path, byte[] contents)
 	{
-		var preprocessorDefinitions = BuildPreprocessorDefinitions();
-		var cache = LoadOrGenerateDependencyCache(Settings, preprocessorDefinitions);
-		var exclusions = new HashSet<string>(Settings.ModulesToExclude ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
-
-		AddPublicDependency(cache.PublicDependencies.Where(dep => !exclusions.Contains(dep)));
-		AddPrivateDependency(cache.PrivateDependencies.Where(dep => !exclusions.Contains(dep)));
-	}
-
-	/// <summary>
-	/// Applies a stable dependency snapshot while inference is disabled. This prevents
-	/// toggling a module/target opt-out from silently dropping required link inputs.
-	/// The snapshot is not refreshed from source changes; delete its cache or re-enable
-	/// inference deliberately when the module's include graph should change.
-	/// </summary>
-	private void ApplyFrozenInferredDependencies(GorgeousBuildSettings Settings)
-	{
-		var preprocessorDefinitions = BuildPreprocessorDefinitions();
-		var cache = LoadOrCreateFrozenDependencyCache(Settings, preprocessorDefinitions);
-		var exclusions = new HashSet<string>(Settings.ModulesToExclude ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
-
-		AddPublicDependency(cache.PublicDependencies.Where(dep => !exclusions.Contains(dep)));
-		AddPrivateDependency(cache.PrivateDependencies.Where(dep => !exclusions.Contains(dep)));
-	}
-
-	private DependencyCache LoadOrGenerateDependencyCache(
-		GorgeousBuildSettings Settings,
-		IReadOnlyDictionary<string, long> PreprocessorDefinitions)
-	{
-		var cachePath = Path.Combine(ModuleDirectory, "Intermediate", "GorgeousDepsCache.json");
-		var sourceSignature = BuildSourceSignature();
-		var preprocessorSignature = BuildPreprocessorSignature(PreprocessorDefinitions);
-		var regenerate = ShouldForceDependencyRescan();
-
-		if (!regenerate && File.Exists(cachePath))
+		string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+		try
 		{
+			Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 			try
 			{
-				var text = File.ReadAllText(cachePath);
-				var cache = new DependencyCache();
-				
-				var pubMatch = Regex.Match(text, "\"PublicDependencies\"\\s*:\\s*\\[(.*?)\\]", RegexOptions.Singleline);
-				if (pubMatch.Success)
-				{
-					var items = Regex.Matches(pubMatch.Groups[1].Value, "\"([^\"]+)\"");
-					foreach (Match m in items) cache.PublicDependencies.Add(m.Groups[1].Value);
-				}
-				
-				var privMatch = Regex.Match(text, "\"PrivateDependencies\"\\s*:\\s*\\[(.*?)\\]", RegexOptions.Singleline);
-				if (privMatch.Success)
-				{
-					var items = Regex.Matches(privMatch.Groups[1].Value, "\"([^\"]+)\"");
-					foreach (Match m in items) cache.PrivateDependencies.Add(m.Groups[1].Value);
-				}
-
-				var sourceSignatureMatch = Regex.Match(text, "\"SourceSignature\"\\s*:\\s*\"(?<value>[^\"]*)\"");
-				cache.SourceSignature = sourceSignatureMatch.Success ? sourceSignatureMatch.Groups["value"].Value : string.Empty;
-				var preprocessorSignatureMatch = Regex.Match(text, "\"PreprocessorSignature\"\\s*:\\s*\"(?<value>[^\"]*)\"");
-				cache.PreprocessorSignature = preprocessorSignatureMatch.Success ? preprocessorSignatureMatch.Groups["value"].Value : string.Empty;
-				
-				if ((cache.PublicDependencies.Count > 0 || cache.PrivateDependencies.Count > 0)
-					&& cache.SourceSignature == sourceSignature
-					&& cache.PreprocessorSignature == preprocessorSignature)
-					return cache;
+				File.WriteAllBytes(temp, contents);
+				File.Move(temp, path, true);
 			}
-			catch (Exception) { /* Fall through to regenerate */ }
+			finally { File.Delete(temp); }
 		}
-
-		var dirName = Path.GetDirectoryName(cachePath);
-		// Best-effort directory creation is performed by TryWriteAllLines.
-		var generated = GenerateDependencyCache(Settings, PreprocessorDefinitions);
-		generated.SourceSignature = sourceSignature;
-		generated.PreprocessorSignature = preprocessorSignature;
-		
-		var output = new List<string>();
-		output.Add("{");
-		
-		output.Add("  \"PublicDependencies\": [");
-		for (int i = 0; i < generated.PublicDependencies.Count; i++)
-		{
-			var comma = (i < generated.PublicDependencies.Count - 1) ? "," : "";
-			output.Add($"    \"{generated.PublicDependencies[i]}\"{comma}");
-		}
-		output.Add("  ],");
-
-		output.Add("  \"PrivateDependencies\": [");
-		for (int i = 0; i < generated.PrivateDependencies.Count; i++)
-		{
-			var comma = (i < generated.PrivateDependencies.Count - 1) ? "," : "";
-			output.Add($"    \"{generated.PrivateDependencies[i]}\"{comma}");
-		}
-		output.Add("  ],");
-		output.Add($"  \"SourceSignature\": \"{generated.SourceSignature}\",");
-		output.Add($"  \"PreprocessorSignature\": \"{generated.PreprocessorSignature}\"");
-		
-		output.Add("}");
-		TryWriteAllLines(cachePath, output);
-		return generated;
+		catch (IOException) { }
+		catch (UnauthorizedAccessException) { }
 	}
 
-	/// <summary>
-	/// Loads a dependency snapshot without checking signatures. If no snapshot exists,
-	/// performs one initial scan and persists it for all later opt-out builds.
-	/// </summary>
-	private DependencyCache LoadOrCreateFrozenDependencyCache(
-		GorgeousBuildSettings Settings,
-		IReadOnlyDictionary<string, long> PreprocessorDefinitions)
+	// The common project-generation path only reads caches. Parse the few known
+	// fields directly so that a cache hit needs no serializer type discovery.
+	private static T? ReadSnapshot<T>(string path, Func<JsonElement, T?> read) where T : class
 	{
-		var cachePath = Path.Combine(ModuleDirectory, "Intermediate", "GorgeousDepsCache.json");
-		if (File.Exists(cachePath))
+		if (!File.Exists(path)) return null;
+		try
 		{
-			try
+			using var json = JsonDocument.Parse(File.ReadAllBytes(path));
+			return read(json.RootElement);
+		}
+		catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException
+			or KeyNotFoundException or InvalidOperationException or FormatException) { return null; }
+	}
+
+	private static string[] Strings(JsonElement data, string key, bool optional = false)
+	{
+		if (optional && !data.TryGetProperty(key, out _)) return Array.Empty<string>();
+		return data.GetProperty(key).EnumerateArray().Select(value => value.GetString() ?? throw new JsonException()).ToArray();
+	}
+
+	private void ApplyInferredDependencies(GorgeousBuildSettings settings, bool frozen)
+	{
+		string path = Path.Combine(ModuleDirectory, "Intermediate", "GorgeousDepsCache.json");
+		var exclusions = new HashSet<string>(settings.ModulesToExclude ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+		bool force = !frozen && ShouldForceDependencyRescan();
+		var cache = force ? null : ReadSnapshot(path, DependencyCache.Read);
+		// Empty arrays are valid results. A frozen legacy snapshot deliberately ignores signatures.
+		if (!frozen || cache == null)
+		{
+			var definitions = BuildPreprocessorDefinitions();
+			var inventory = GorgeousPluginAvailability.ForTarget(Target);
+			var index = GetHeaderIndex(inventory, force);
+			var graph = GetInferredDependencyGraph(inventory, index);
+			var source = Sources("Public").Signature + "|" + Sources("Private").Signature;
+			var signature = BuildPreprocessorSignature(definitions);
+			var scope = HashText($"v2|{index.MapHash}|{Target.Type}|{string.Join(",", exclusions.OrderBy(x => x, StringComparer.Ordinal))}");
+			if (cache == null || cache.SourceSignature != source || cache.PreprocessorSignature != signature || cache.ScopeSignature != scope
+				|| cache.SkippedCycles.Any(module => !graph.WouldCreateCycle(Name, module)))
 			{
-				var text = File.ReadAllText(cachePath);
-				var cache = new DependencyCache();
-				var pubMatch = Regex.Match(text, "\\\"PublicDependencies\\\"\\s*:\\s*\\[(.*?)\\]", RegexOptions.Singleline);
-				if (pubMatch.Success)
+				var diagnostics = new List<string>();
+				var cycles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+				List<string> Scan(string folder) => ScanForModules(Sources(folder).Files, exclusions, index.Headers.Value,
+					definitions, graph, cycles, diagnostics).ToList();
+				cache = new DependencyCache
 				{
-					foreach (Match match in Regex.Matches(pubMatch.Groups[1].Value, "\\\"([^\\\"]+)\\\"")) cache.PublicDependencies.Add(match.Groups[1].Value);
-				}
-				var privMatch = Regex.Match(text, "\\\"PrivateDependencies\\\"\\s*:\\s*\\[(.*?)\\]", RegexOptions.Singleline);
-				if (privMatch.Success)
-				{
-					foreach (Match match in Regex.Matches(privMatch.Groups[1].Value, "\\\"([^\\\"]+)\\\"")) cache.PrivateDependencies.Add(match.Groups[1].Value);
-				}
-
-				// A valid cache may legitimately contain no inferred dependencies. Its
-				// signature fields distinguish that state from an unreadable empty file.
-				if (Regex.IsMatch(text, "\\\"SourceSignature\\\"\\s*:\\s*\\\"[^\\\"]*\\\""))
-				{
-					return cache;
-				}
+					PublicDependencies = Scan("Public"), PrivateDependencies = Scan("Private"),
+					SourceSignature = source, PreprocessorSignature = signature, ScopeSignature = scope,
+					SkippedCycles = cycles.ToArray(), Diagnostics = diagnostics.Distinct().ToArray()
+				};
+				WriteSnapshot(path, JsonSerializer.SerializeToUtf8Bytes(cache));
 			}
-			catch (Exception) { /* Build a first stable snapshot below. */ }
+			// A cache hit must also update a graph that has already seen a different target.
+			graph.Replace(Name, cache.PublicDependencies.Concat(cache.PrivateDependencies));
+			WriteInferenceReport(cache.PublicDependencies, cache.PrivateDependencies, cache.Diagnostics);
 		}
-
-		var generated = GenerateDependencyCache(Settings, PreprocessorDefinitions);
-		generated.SourceSignature = BuildSourceSignature();
-		generated.PreprocessorSignature = BuildPreprocessorSignature(PreprocessorDefinitions);
-		var cacheDirectory = Path.GetDirectoryName(cachePath);
-		// Best-effort directory creation is performed by TryWriteAllLines.
-		WriteDependencyCache(cachePath, generated);
-		Console.WriteLine($"Gorgeous inferred dependency scan is disabled for {Name}; created initial frozen cache at {cachePath}.");
-		return generated;
-	}
-
-	private static void WriteDependencyCache(string CachePath, DependencyCache Cache)
-	{
-		var output = new List<string> { "{", "  \"PublicDependencies\": [" };
-		for (int i = 0; i < Cache.PublicDependencies.Count; i++) output.Add($"    \"{Cache.PublicDependencies[i]}\"{(i < Cache.PublicDependencies.Count - 1 ? "," : "")}");
-		output.Add("  ],");
-		output.Add("  \"PrivateDependencies\": [");
-		for (int i = 0; i < Cache.PrivateDependencies.Count; i++) output.Add($"    \"{Cache.PrivateDependencies[i]}\"{(i < Cache.PrivateDependencies.Count - 1 ? "," : "")}");
-		output.Add("  ],");
-		output.Add($"  \"SourceSignature\": \"{Cache.SourceSignature}\",");
-		output.Add($"  \"PreprocessorSignature\": \"{Cache.PreprocessorSignature}\"");
-		output.Add("}");
-		TryWriteAllLines(CachePath, output);
-	}
-
-	private DependencyCache GenerateDependencyCache(
-		GorgeousBuildSettings Settings,
-		IReadOnlyDictionary<string, long> PreprocessorDefinitions)
-	{
-		var exclusions = new HashSet<string>(Settings.ModulesToExclude ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
-		var publicPath = Path.Combine(ModuleDirectory, "Public");
-		var privatePath = Path.Combine(ModuleDirectory, "Private");
-
-		var engineDir = Path.GetFullPath(Target.RelativeEnginePath);
-		var projectDir = Target.ProjectFile != null ? Target.ProjectFile.Directory.FullName : Path.Combine(engineDir, "..", "Project");
-		var headerMapCachePath = Path.Combine(projectDir, "Intermediate", "GorgeousHeaderMapCache.json");
-		var headerMap = GetOrGenerateHeaderMap(headerMapCachePath);
-
-		CycleGraph = GetInferredDependencyGraph();
-		CycleGraph.Refresh();
-		var diagnostics = new List<string>();
-		var publicDeps = ScanForModules(publicPath, exclusions, headerMap, PreprocessorDefinitions, diagnostics).ToList();
-		var privateDeps = ScanForModules(privatePath, exclusions, headerMap, PreprocessorDefinitions, diagnostics).ToList();
-		WriteInferenceReport(publicDeps, privateDeps, diagnostics);
-
-		// Later module scans immediately see the newly generated graph, even before the
-		// on-disk cache is reread. Refresh invalidates memoized answers after cache updates.
-		CycleGraph.Replace(Name, publicDeps.Concat(privateDeps));
-
-		return new DependencyCache
-		{
-			GeneratedUtc = DateTime.UtcNow,
-			PublicDependencies = publicDeps.ToList(),
-			PrivateDependencies = privateDeps.ToList()
-		};
+		AddPublicDependency(cache.PublicDependencies.Where(dep => !exclusions.Contains(dep)));
+		AddPrivateDependency(cache.PrivateDependencies.Where(dep => !exclusions.Contains(dep)));
 	}
 
 	private IEnumerable<string> ScanForModules(
-		string Root,
+		IEnumerable<string> files,
 		HashSet<string> Exclusions,
 		Dictionary<string, string> HeaderMap,
 		IReadOnlyDictionary<string, long> PreprocessorDefinitions,
+		GorgeousInferredDependencyGraph graph, HashSet<string> cycles,
 		List<string> Diagnostics)
 	{
-		if (!Directory.Exists(Root)) yield break;
-
-		var files = Directory.EnumerateFiles(Root, "*.*", SearchOption.AllDirectories)
-			.Where(file => file.EndsWith(".h", StringComparison.OrdinalIgnoreCase)
-						 || file.EndsWith(".hpp", StringComparison.OrdinalIgnoreCase)
-						 || file.EndsWith(".inl", StringComparison.OrdinalIgnoreCase)
-						 || file.EndsWith(".cpp", StringComparison.OrdinalIgnoreCase));
-
 		var discovered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		foreach (var file in files)
 		{
-			var definitions = new Dictionary<string, long>(PreprocessorDefinitions, StringComparer.OrdinalIgnoreCase);
-			var conditionStack = new Stack<PreprocessorConditionFrame>();
-            bool inBlockComment=false;
-			foreach (var rawLine in File.ReadLines(file))
+			foreach (var line in ActiveIncludes(file, PreprocessorDefinitions))
 			{
-                var line=StripSourceComments(rawLine, ref inBlockComment);
-				if (TryProcessPreprocessorDirective(line, definitions, conditionStack))
-				{
-					continue;
-				}
-
-				if (!IsPreprocessorBranchActive(conditionStack))
-				{
-					continue;
-				}
-
-				var headerName = ExtractHeaderCandidate(ResolveVersionInclude(line, definitions));
+				var headerName = ExtractHeaderCandidate(line);
 				if (headerName == null)
 				{
 					if (line.Contains("#include", StringComparison.Ordinal)) Diagnostics.Add($"Skipped macro or malformed include: {file}: {line.Trim()}");
@@ -1024,8 +835,9 @@ public abstract class GorgeousModuleRules : ModuleRules
 						Diagnostics.Add($"Skipped '{moduleName}' because its name is editor-classed for target '{Target.Name}'.");
 						continue;
 					}
-					if (WouldCreateInferredCycle(moduleName))
+					if (graph.WouldCreateCycle(Name, moduleName))
 					{
+						cycles.Add(moduleName);
 						Diagnostics.Add($"Skipped '{moduleName}' because inferred dependency would create a cycle back to '{Name}'.");
 						continue;
 					}
@@ -1045,151 +857,276 @@ public abstract class GorgeousModuleRules : ModuleRules
 	}
 
 	private static readonly Dictionary<GorgeousPluginAvailability.TargetPlugins, GorgeousInferredDependencyGraph> InferredGraphsThisRun = new();
-	private GorgeousInferredDependencyGraph? CycleGraph;
 
-	private string[] HeaderSearchRoots()
+	private string[] HeaderSearchRoots(GorgeousPluginAvailability.TargetPlugins inventory)
 	{
 		var engine = Path.GetFullPath(Target.RelativeEnginePath);
 		var project = Target.ProjectFile?.Directory.FullName ?? Path.Combine(engine, "..", "Project");
 		return new[] { Path.Combine(engine,"Source","Runtime"), Path.Combine(engine,"Source","Editor"), Path.Combine(engine,"Source","Developer"), Path.Combine(project,"Source") }
-			.Concat(GorgeousPluginAvailability.ForTarget(Target).Plugins.Values.Select(plugin => Path.Combine(plugin.Directory.FullName,"Source")))
+			.Concat(inventory.Plugins.Values.Select(plugin => Path.Combine(plugin.Directory.FullName,"Source")))
 			.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 	}
 
-	private GorgeousInferredDependencyGraph GetInferredDependencyGraph()
+	private static GorgeousInferredDependencyGraph GetInferredDependencyGraph(GorgeousPluginAvailability.TargetPlugins inventory, HeaderIndex index)
 	{
-		var inventory = GorgeousPluginAvailability.ForTarget(Target);
 		lock (InferredGraphsThisRun)
 		{
-			if (InferredGraphsThisRun.TryGetValue(inventory, out var graph)) return graph;
-			var caches = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-			// Exact module-owned paths only: engine, project and AdditionalPluginDirectories
-			// use the same filtered plugin inventory as inference. Saved/worktrees/packages
-			// are never searched for arbitrary old cache files.
-			foreach (string root in HeaderSearchRoots())
-				foreach (string rules in GorgeousRuleFiles.Enumerate(root, "*.Build.cs"))
-				{
-					string name = Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(rules));
-					caches[name] = Path.Combine(Path.GetDirectoryName(rules)!, "Intermediate", "GorgeousDepsCache.json");
-				}
-			graph = new GorgeousInferredDependencyGraph(caches);
-			InferredGraphsThisRun.Add(inventory, graph);
+			if (!InferredGraphsThisRun.TryGetValue(inventory, out var graph))
+				InferredGraphsThisRun[inventory] = graph = new GorgeousInferredDependencyGraph(index.CachePaths);
 			return graph;
 		}
 	}
 
-	private bool WouldCreateInferredCycle(string CandidateModule) =>
-		(CycleGraph ??= GetInferredDependencyGraph()).WouldCreateCycle(Name, CandidateModule);
-
 	private void WriteInferenceReport(IEnumerable<string> PublicDependencies, IEnumerable<string> PrivateDependencies, IEnumerable<string> Diagnostics)
 	{
-		if (!GorgeousBuildDiagnostics.IsEnabled(Target.Configuration)) return;
+		if (Target.bGenerateProjectFiles || !GorgeousBuildDiagnostics.IsEnabled(Target.Configuration)) return;
 		var reportPath = Path.Combine(ModuleDirectory, "Intermediate", "GorgeousInferredDependencies.json");
-		// Best-effort directory creation is performed by TryWriteAllLines.
-		var lines = new List<string> { "{", $"  \"Module\": \"{Name}\",", "  \"PublicDependencies\": [" };
-		var publicItems = PublicDependencies.OrderBy(item => item).ToList();
-		for (var index = 0; index < publicItems.Count; ++index) lines.Add($"    \"{publicItems[index]}\"{(index + 1 < publicItems.Count ? "," : string.Empty)}");
-		lines.Add("  ],");
-		lines.Add("  \"PrivateDependencies\": [");
-		var privateItems = PrivateDependencies.OrderBy(item => item).ToList();
-		for (var index = 0; index < privateItems.Count; ++index) lines.Add($"    \"{privateItems[index]}\"{(index + 1 < privateItems.Count ? "," : string.Empty)}");
-		lines.Add("  ],");
-		lines.Add("  \"Diagnostics\": [");
-		var diagnostics = Diagnostics.Distinct().OrderBy(item => item).ToList();
-		for (var index = 0; index < diagnostics.Count; ++index)
+		TryWriteAllLines(reportPath, new[] { JsonSerializer.Serialize(new
 		{
-			var escapedDiagnostic = diagnostics[index].Replace("\\", "\\\\").Replace("\"", "\\\"");
-			lines.Add($"    \"{escapedDiagnostic}\"{(index + 1 < diagnostics.Count ? "," : string.Empty)}");
+			Module = Name,
+			PublicDependencies = PublicDependencies.OrderBy(x => x),
+			PrivateDependencies = PrivateDependencies.OrderBy(x => x),
+			Diagnostics = Diagnostics.OrderBy(x => x)
+		}) });
+	}
+
+	private static IEnumerable<string> ActiveIncludes(string file, IReadOnlyDictionary<string, long> definitions)
+	{
+		var preprocessor = new FilePreprocessor(definitions);
+		bool inBlockComment = false;
+		using var lines = File.ReadLines(file).GetEnumerator();
+		while (lines.MoveNext())
+		{
+			var line = lines.Current;
+			// Splice escaped newlines before handling comments or directives.
+			if (line.EndsWith('\\'))
+			{
+				var joined = new System.Text.StringBuilder();
+				do
+				{
+					joined.Append(line, 0, line.Length - 1);
+					line = lines.MoveNext() ? lines.Current : "";
+				} while (line.EndsWith('\\'));
+				line = joined.Append(line).ToString();
+			}
+			if (!inBlockComment && !line.Contains('#') && !line.Contains("/*", StringComparison.Ordinal)) continue;
+			if (inBlockComment || line.Contains('/')) line = StripSourceComments(line, ref inBlockComment);
+			if (line.Contains('#') && preprocessor.ShouldScanInclude(line))
+				yield return preprocessor.ResolveInclude(line);
 		}
-		lines.Add("  ]");
-		lines.Add("}");
-		TryWriteAllLines(reportPath, lines);
 	}
 
 	private sealed class PreprocessorConditionFrame
 	{
-		public bool bParentActive;
-		public bool bAnyBranchMatched;
-		public bool bCurrentBranchActive;
+		// null means the guard depends on a macro outside the current file.
+		public bool? Parent, Matched, Active;
 	}
 
-	private static bool IsPreprocessorBranchActive(IEnumerable<PreprocessorConditionFrame> ConditionStack)
+	// Keep macro bodies as text. Parameter substitution must happen before integer
+	// evaluation, including when a macro wraps a second macro or a UE version check.
+	private sealed class FilePreprocessor
 	{
-		return ConditionStack.All(Frame => Frame.bCurrentBranchActive);
-	}
+		private static readonly Regex Directive = new Regex(@"^\s*#\s*(if|ifdef|ifndef|elif|else|endif|define|undef|include)\b(.*)$");
+		private static readonly Regex Definition = new Regex(@"^([A-Za-z_]\w*)(?:\(([^)]*)\))?\s*(.*)$");
+		private static readonly Regex Identifier = new Regex(@"\b[A-Za-z_]\w*");
+		private static readonly Regex IsDefined = new Regex(@"\bdefined(?:\s*\(\s*([A-Za-z_]\w*)\s*\)|\s+([A-Za-z_]\w*))");
 
-	private static bool TryProcessPreprocessorDirective(
-		string Line,
-		Dictionary<string, long> Definitions,
-		Stack<PreprocessorConditionFrame> ConditionStack)
-	{
-		var directiveMatch = Regex.Match(Line, @"^\s*#\s*(?<directive>if|ifdef|ifndef|elif|else|endif|define|undef)\b(?<argument>.*)$");
-		if (!directiveMatch.Success)
+		public static readonly Regex Include = new Regex(@"^\s*#\s*include\s*[<""](?<path>[^>""]+)[>""]");
+
+		private readonly IReadOnlyDictionary<string, long> globals;
+		private readonly Dictionary<string, (string[]? Parameters, string Body)> macros = new(StringComparer.Ordinal);
+		private readonly Stack<PreprocessorConditionFrame> branches = new();
+		private bool? Active => branches.Count == 0 ? true : branches.Peek().Active;
+
+		public FilePreprocessor(IReadOnlyDictionary<string, long> definitions) { globals = definitions; }
+
+		// The empty body marks an explicit #undef of a possible global. A mutation
+		// inside an uncertain branch cannot be assumed to hold in the other branch.
+		private bool? Defined(string name)
 		{
+			if (!macros.TryGetValue(name, out var macro)) return globals.ContainsKey(name) || IsVersionCheck(name);
+			return macro.Body == "?" ? null : macro.Body.Length != 0;
+		}
+
+		private static bool IsVersionCheck(string name) =>
+			name is "UE_VERSION_NEWER_THAN" or "UE_VERSION_OLDER_THAN" or "UE_VERSION_AT_LEAST";
+
+		public bool ShouldScanInclude(string line)
+		{
+			var directive = Directive.Match(line);
+			if (!directive.Success) return false;
+			var op = directive.Groups[1].Value;
+			if (op == "include") return Active != false;
+			var argument = directive.Groups[2].Value.Trim();
+			switch (op)
+			{
+				case "if":
+				case "ifdef":
+				case "ifndef":
+				{
+					bool? condition = Active == false ? false : op switch
+					{
+						"ifdef" => Defined(argument),
+						"ifndef" => !Defined(argument),
+						_ => Evaluate(argument)
+					};
+					branches.Push(new PreprocessorConditionFrame { Parent = Active, Matched = condition, Active = Active & condition });
+					break;
+				}
+				case "elif":
+				case "else":
+					if (branches.Count != 0)
+					{
+						var frame = branches.Peek();
+						bool? possible = frame.Parent & !frame.Matched;
+						bool? condition = op == "else" || possible == false ? true : Evaluate(argument);
+						frame.Active = possible & condition;
+						frame.Matched |= condition;
+					}
+					break;
+				case "endif":
+					if (branches.Count != 0) branches.Pop();
+					break;
+				case "define":
+					if (Active == false) break;
+					var match = Definition.Match(argument);
+					if (!match.Success) break;
+					string[]? parameters = null;
+					if (match.Groups[2].Success)
+					{
+						var names = match.Groups[2].Value.Trim();
+						parameters = names.Length == 0 ? Array.Empty<string>() : names.Split(',').Select(s => s.Trim()).ToArray();
+					}
+					var body = match.Groups[3].Value;
+					if (Active == null || match.Groups[2].Value.Contains("...", StringComparison.Ordinal)) body = "?";
+					macros[match.Groups[1].Value] = (parameters, body.Length == 0 ? "1" : body);
+					break;
+				case "undef":
+					if (Active != false) macros[argument] = (null, Active == null ? "?" : "");
+					break;
+			}
 			return false;
 		}
 
-		var directive = directiveMatch.Groups["directive"].Value;
-		var argument = StripPreprocessorComment(directiveMatch.Groups["argument"].Value).Trim();
-		switch (directive)
+		private bool? Evaluate(string expression)
 		{
-			case "if":
-			case "ifdef":
-			case "ifndef":
+			if (globals.TryGetValue(expression, out var flag) && !macros.ContainsKey(expression)) return flag != 0;
+			try
 			{
-				var parentActive = IsPreprocessorBranchActive(ConditionStack);
-				var condition = directive switch
-				{
-					"ifdef" => Definitions.ContainsKey(argument),
-					"ifndef" => !Definitions.ContainsKey(argument),
-					_ => EvaluatePreprocessorExpression(argument, Definitions)
-				};
-				ConditionStack.Push(new PreprocessorConditionFrame
-				{
-					bParentActive = parentActive,
-					bAnyBranchMatched = condition,
-					bCurrentBranchActive = parentActive && condition
-				});
-				return true;
+				// Bound expansion of recursive or exponentially growing replacements.
+				int budget = 65536;
+				long? value = new PreprocessorExpressionParser(Expand(expression, 0, ref budget)).Parse();
+				return value.HasValue ? value != 0 : null;
 			}
-			case "elif":
-				if (ConditionStack.Count > 0)
+			catch (FormatException) { return null; }
+			catch (OverflowException) { return null; }
+		}
+
+		private string Expand(string text, int depth, ref int budget)
+		{
+			if (depth > 32 || (budget -= text.Length) < 0) throw new FormatException();
+			if (text.Contains("defined", StringComparison.Ordinal))
+				text = IsDefined.Replace(text, m => Defined(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value) switch
 				{
-					var frame = ConditionStack.Peek();
-					var condition = !frame.bAnyBranchMatched && EvaluatePreprocessorExpression(argument, Definitions);
-					frame.bAnyBranchMatched |= condition;
-					frame.bCurrentBranchActive = frame.bParentActive && condition;
-				}
-				return true;
-			case "else":
-				if (ConditionStack.Count > 0)
+					true => "1", false => "0", _ => "?"
+				});
+
+			var result = new System.Text.StringBuilder();
+			int offset = 0;
+			for (var token = Identifier.Match(text); token.Success; token = Identifier.Match(text, offset))
+			{
+				result.Append(text, offset, token.Index - offset);
+				offset = token.Index + token.Length;
+				var name = token.Value;
+				bool local = macros.TryGetValue(name, out var macro);
+				int open = offset;
+				while (open < text.Length && char.IsWhiteSpace(text[open])) ++open;
+				if (open < text.Length && text[open] == '(')
 				{
-					var frame = ConditionStack.Peek();
-					frame.bCurrentBranchActive = frame.bParentActive && !frame.bAnyBranchMatched;
-					frame.bAnyBranchMatched = true;
-				}
-				return true;
-			case "endif":
-				if (ConditionStack.Count > 0) ConditionStack.Pop();
-				return true;
-			case "define":
-				if (IsPreprocessorBranchActive(ConditionStack))
-				{
-					var definition = Regex.Match(argument, @"^(?<name>[A-Za-z_]\w*)(?:\s+(?<value>\S+))?");
-					if (definition.Success)
+					offset = open + 1;
+					var args = ReadArguments(text, ref offset);
+					if (local && macro.Parameters != null && macro.Parameters.Length == args.Count)
 					{
-						Definitions[definition.Groups["name"].Value] = definition.Groups["value"].Success ? ParsePreprocessorInteger(definition.Groups["value"].Value) : 1;
+						if (macro.Body.Length > budget) throw new FormatException();
+						int remaining = budget;
+						var body = Identifier.Replace(macro.Body, m =>
+						{
+							int i = Array.IndexOf(macro.Parameters, m.Value);
+							if (i < 0) return m.Value;
+							if ((remaining -= args[i].Length) < 0) throw new FormatException();
+							return args[i];
+						});
+						result.Append(Expand(body, depth + 1, ref budget));
 					}
+					else if (!local && args.Count == 3 && IsVersionCheck(name))
+					{
+						result.Append(CompareVersion(name, args, depth, ref budget));
+					}
+					else result.Append('?');
 				}
-				return true;
-			case "undef":
-				if (IsPreprocessorBranchActive(ConditionStack)) Definitions.Remove(argument);
-				return true;
-			default:
-				return false;
+				else if (local)
+				{
+					result.Append(macro.Parameters == null && macro.Body.Length > 0 ? Expand(macro.Body, depth + 1, ref budget) : "0");
+				}
+				else result.Append(globals.TryGetValue(name, out var value) ? value : name == "true" ? 1 : 0);
+				if (result.Length > 65536) throw new FormatException();
+			}
+			return result.Append(text, offset, text.Length - offset).ToString();
+		}
+
+		private static List<string> ReadArguments(string text, ref int offset)
+		{
+			var args = new List<string>();
+			int start = offset, depth = 0;
+			while (offset < text.Length)
+			{
+				char c = text[offset++];
+				if (c == '(') ++depth;
+				if (depth == 0 && (c == ',' || c == ')'))
+				{
+					var arg = text.Substring(start, offset - 1 - start).Trim();
+					if (c == ',' || arg.Length != 0 || args.Count != 0) args.Add(arg);
+					if (c == ')') return args;
+					start = offset;
+				}
+				if (c == ')') --depth;
+			}
+			throw new FormatException();
+		}
+
+		private long VersionPart(string name)
+		{
+			if (macros.TryGetValue(name, out var macro)) return ParsePreprocessorInteger(macro.Body);
+			return globals.TryGetValue(name, out var value) ? value : 0;
+		}
+
+		public string ResolveInclude(string line)
+		{
+			if (!line.Contains("GORGEOUS_", StringComparison.Ordinal)) return line;
+			return Regex.Replace(line, @"GORGEOUS_(\d)(\d+)_SWITCH\s*\(\s*""([^""]+)""\s*,\s*""([^""]+)""\s*\)", m =>
+			{
+				if (!long.TryParse(m.Groups[1].Value, out var requiredMajor) ||
+					!long.TryParse(m.Groups[2].Value, out var requiredMinor)) return m.Value;
+				var major = VersionPart("ENGINE_MAJOR_VERSION");
+				bool recent = major > requiredMajor || major == requiredMajor && VersionPart("ENGINE_MINOR_VERSION") >= requiredMinor;
+				return "\"" + m.Groups[recent ? 4 : 3].Value + "\"";
+			});
+		}
+
+		private string CompareVersion(string name, List<string> args, int depth, ref int budget)
+		{
+			int compare = 0;
+			for (int i = 0; i < 3 && compare == 0; ++i)
+			{
+				var key = i == 0 ? "ENGINE_MAJOR_VERSION" : i == 1 ? "ENGINE_MINOR_VERSION" : "ENGINE_PATCH_VERSION";
+				long? required = new PreprocessorExpressionParser(Expand(args[i], depth + 1, ref budget)).Parse();
+				if (!required.HasValue) return "?";
+				compare = VersionPart(key).CompareTo(required.Value);
+			}
+			bool yes = name == "UE_VERSION_NEWER_THAN" ? compare > 0 : name == "UE_VERSION_OLDER_THAN" ? compare < 0 : compare >= 0;
+			return yes ? "1" : "0";
 		}
 	}
-
 
     private static long ParsePreprocessorInteger(string value)
     {
@@ -1200,49 +1137,91 @@ public abstract class GorgeousModuleRules : ModuleRules
         return string.Equals(value,"true",StringComparison.OrdinalIgnoreCase)?1:0;
     }
 
-    private static bool EvaluatePreprocessorExpression(string expression, IReadOnlyDictionary<string,long> definitions)
-    {
-        expression=Regex.Replace(expression,@"UE_VERSION_(NEWER_THAN|OLDER_THAN|AT_LEAST)\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)",m=>{
-            long Get(string name)=>definitions.TryGetValue(name,out var v)?v:0;
-            var installed=new[]{Get("ENGINE_MAJOR_VERSION"),Get("ENGINE_MINOR_VERSION"),Get("ENGINE_PATCH_VERSION")};
-            var required=new[]{long.Parse(m.Groups[2].Value),long.Parse(m.Groups[3].Value),long.Parse(m.Groups[4].Value)};
-            int compare=0; for(int i=0;i<3 && compare==0;++i) compare=installed[i].CompareTo(required[i]);
-            bool yes=m.Groups[1].Value=="NEWER_THAN"?compare>0:m.Groups[1].Value=="OLDER_THAN"?compare<0:compare>=0;
-            return yes?"1":"0";
-        });
-        expression=Regex.Replace(expression,@"defined\s*\(\s*([A-Za-z_]\w*)\s*\)",m=>definitions.ContainsKey(m.Groups[1].Value)?"1":"0");
-        expression=Regex.Replace(expression,@"defined\s+([A-Za-z_]\w*)",m=>definitions.ContainsKey(m.Groups[1].Value)?"1":"0");
-        expression=Regex.Replace(expression,@"\b[A-Za-z_]\w*\b",m=>definitions.TryGetValue(m.Value,out var v)?v.ToString(System.Globalization.CultureInfo.InvariantCulture):"0");
-        try { return new PreprocessorExpressionParser(expression).Parse(); } catch(FormatException) { return false; } catch(OverflowException) { return false; }
-    }
+	// Nullable integer evaluation preserves definite outcomes such as
+	// WITH_EDITOR && UNKNOWN_GUARD(x) when evaluating a non-editor target.
+	private sealed class PreprocessorExpressionParser
+	{
+		private readonly string text;
+		private int position;
+		public PreprocessorExpressionParser(string expression) { text = expression; }
 
-    // C integer-expression precedence, sufficient for build/version feature guards.
-    private sealed class PreprocessorExpressionParser
-    {
-        private readonly string text; private int position;
-        public PreprocessorExpressionParser(string expression) { text=expression; }
-        public bool Parse() { long v=Or(); Space(); return position==text.Length && v!=0; }
-        private long Or() { long v=And(); while(Take("||")) {long r=And();v=v!=0||r!=0?1:0;} return v; }
-        private long And() { long v=BitOr(); while(Take("&&")) {long r=BitOr();v=v!=0&&r!=0?1:0;} return v; }
-        private long BitOr() { long v=BitXor(); while(Single("|","||"))v|=BitXor(); return v; }
-        private long BitXor() { long v=BitAnd(); while(Take("^"))v^=BitAnd(); return v; }
-        private long BitAnd() { long v=Equal(); while(Single("&","&&"))v&=Equal(); return v; }
-        private long Equal() { long v=Relation(); while(true) {if(Take("=="))v=v==Relation()?1:0;else if(Take("!="))v=v!=Relation()?1:0;else return v;} }
-        private long Relation() { long v=Shift(); while(true) {if(Take("<="))v=v<=Shift()?1:0;else if(Take(">="))v=v>=Shift()?1:0;else if(Take("<"))v=v<Shift()?1:0;else if(Take(">"))v=v>Shift()?1:0;else return v;} }
-        private long Shift() { long v=Add(); while(true) {if(Take("<<"))v<<=(int)Add();else if(Take(">>"))v>>=(int)Add();else return v;} }
-        private long Add() { long v=Multiply(); while(true) {if(Take("+"))v+=Multiply();else if(Take("-"))v-=Multiply();else return v;} }
-        private long Multiply() { long v=Unary(); while(true) {if(Take("*"))v*=Unary();else if(Take("/")){long r=Unary();v=r==0?0:v/r;}else if(Take("%")){long r=Unary();v=r==0?0:v%r;}else return v;} }
-        private long Unary()
-        {
-            if(Take("!"))return Unary()==0?1:0; if(Take("~"))return ~Unary(); if(Take("-"))return -Unary(); if(Take("+"))return Unary();
-            if(Take("(")){long v=Or();if(!Take(")"))throw new FormatException();return v;}
-            Space();int start=position;while(position<text.Length && char.IsLetterOrDigit(text[position]))++position;
-            if(start==position)throw new FormatException();return ParsePreprocessorInteger(text.Substring(start,position-start));
-        }
-        private void Space(){while(position<text.Length && char.IsWhiteSpace(text[position]))++position;}
-        private bool Take(string token){Space();if(!text.AsSpan(position).StartsWith(token,StringComparison.Ordinal))return false;position+=token.Length;return true;}
-        private bool Single(string token,string doubled){Space();return !text.AsSpan(position).StartsWith(doubled,StringComparison.Ordinal)&&Take(token);}
-    }
+		public long? Parse()
+		{
+			var value = Expression(1, 0);
+			Space();
+			return position == text.Length ? value : null;
+		}
+
+		private long? Expression(int minimum, int depth)
+		{
+			var left = Unary(depth);
+			while (true)
+			{
+				Space();
+				var op = Operator();
+				int precedence = op switch
+				{
+					"||" => 1, "&&" => 2, "|" => 3, "^" => 4, "&" => 5, "==" or "!=" => 6,
+					"<=" or ">=" or "<" or ">" => 7, "<<" or ">>" => 8, "+" or "-" => 9,
+					"*" or "/" or "%" => 10, _ => 0
+				};
+				if (precedence < minimum) return left;
+				position += op.Length;
+				var right = Expression(precedence + 1, depth + 1);
+				if (op == "&&" && (left == 0 || right == 0)) left = 0;
+				else if (op == "||" && (left.GetValueOrDefault() != 0 || right.GetValueOrDefault() != 0)) left = 1;
+				else if (left is long a && right is long b)
+				{
+					left = op switch
+					{
+						"||" => 0, "&&" => 1, "|" => a | b, "^" => a ^ b, "&" => a & b,
+						"==" => a == b ? 1 : 0, "!=" => a != b ? 1 : 0, "<=" => a <= b ? 1 : 0,
+						">=" => a >= b ? 1 : 0, "<" => a < b ? 1 : 0, ">" => a > b ? 1 : 0,
+						"<<" => a << (int)b, ">>" => a >> (int)b, "+" => a + b, "-" => a - b,
+						"*" => a * b, "/" when b != 0 => a / b, "%" when b != 0 => a % b, _ => null
+					};
+				}
+				else left = null;
+			}
+		}
+
+		private string Operator()
+		{
+			if (position == text.Length) return "";
+			if (position + 1 < text.Length)
+			{
+				var pair = text.Substring(position, 2);
+				if (pair is "||" or "&&" or "==" or "!=" or "<=" or ">=" or "<<" or ">>") return pair;
+			}
+			return text[position].ToString();
+		}
+
+		private long? Unary(int depth)
+		{
+			Space();
+			if (position == text.Length || depth > 128) throw new FormatException();
+			switch (text[position])
+			{
+				case '?': ++position; return null;
+				case '!': ++position; return Unary(depth + 1) switch { null => null, 0 => 1, _ => 0 };
+				case '~': ++position; return ~Unary(depth + 1);
+				case '-': ++position; return -Unary(depth + 1);
+				case '+': ++position; return Unary(depth + 1);
+				case '(':
+					++position;
+					var value = Expression(1, depth + 1);
+					Space();
+					if (position == text.Length || text[position++] != ')') throw new FormatException();
+					return value;
+			}
+			int start = position;
+			while (position < text.Length && char.IsLetterOrDigit(text[position])) ++position;
+			if (start == position) throw new FormatException();
+			return ParsePreprocessorInteger(text.Substring(start, position - start));
+		}
+
+		private void Space() { while (position < text.Length && char.IsWhiteSpace(text[position])) ++position; }
+	}
 
 	private Dictionary<string, long> BuildPreprocessorDefinitions()
 	{
@@ -1262,46 +1241,35 @@ public abstract class GorgeousModuleRules : ModuleRules
 	{
 		foreach (var rawDefinition in RawDefinitions)
 		{
-			var match = Regex.Match(rawDefinition, @"^(?<name>[A-Za-z_]\w*)(?:=(?<value>.*))?$");
-			if (!match.Success) continue;
-			Definitions[match.Groups["name"].Value] = match.Groups["value"].Success ? ParsePreprocessorInteger(match.Groups["value"].Value) : 1;
+			int separator = rawDefinition.IndexOf('=');
+			string name = separator < 0 ? rawDefinition : rawDefinition.Substring(0, separator);
+			if (name.Length == 0 || char.IsDigit(name[0]) || name.Any(c => c != '_' && !char.IsLetterOrDigit(c))) continue;
+			Definitions[name] = separator < 0 ? 1 : ParsePreprocessorInteger(rawDefinition.Substring(separator + 1));
 		}
 	}
 
-	private static bool GetDefinitionValue(IEnumerable<string> RawDefinitions, string Name, bool DefaultValue)
+	// Look up individual switches without parsing every global define again.
+	private static bool GetDefinitionValue(IEnumerable<string> definitions, string name, bool defaultValue)
 	{
-		var definitions = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-		AddDefinitions(definitions, RawDefinitions);
-		return definitions.TryGetValue(Name, out var value) ? value != 0 : DefaultValue;
+		bool enabled = defaultValue;
+		foreach (string raw in definitions)
+		{
+			if (!raw.StartsWith(name, StringComparison.OrdinalIgnoreCase)) continue;
+			if (raw.Length == name.Length) enabled = true;
+			else if (raw[name.Length] == '=') enabled = ParsePreprocessorInteger(raw.Substring(name.Length + 1)) != 0;
+		}
+		return enabled;
 	}
 
-	private string BuildSourceSignature()
-	{
-		var files = new[] { Path.Combine(ModuleDirectory, "Public"), Path.Combine(ModuleDirectory, "Private") }
-			.Where(Directory.Exists)
-			.SelectMany(root => Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories))
-			.Where(file => file.EndsWith(".h", StringComparison.OrdinalIgnoreCase)
-				|| file.EndsWith(".hpp", StringComparison.OrdinalIgnoreCase)
-				|| file.EndsWith(".inl", StringComparison.OrdinalIgnoreCase)
-				|| file.EndsWith(".cpp", StringComparison.OrdinalIgnoreCase))
-			.OrderBy(file => file, StringComparer.OrdinalIgnoreCase)
-			.Select(file => $"{file}|{File.GetLastWriteTimeUtc(file).Ticks}");
-		return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", files))));
-	}
+	private static string HashText(string text) => Convert.ToHexString(
+		System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
 
 	private static string BuildPreprocessorSignature(IReadOnlyDictionary<string, long> Definitions)
 	{
 		var text = string.Join("\n", Definitions.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
 			.Select(pair => $"{pair.Key}={pair.Value}"));
-		return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+		return HashText(text);
 	}
-
-	private static string StripPreprocessorComment(string Value)
-	{
-		var lineComment = Value.IndexOf("//", StringComparison.Ordinal);
-		return lineComment >= 0 ? Value.Substring(0, lineComment) : Value;
-	}
-
 
     private static string StripSourceComments(string line, ref bool block)
     {
@@ -1318,167 +1286,175 @@ public abstract class GorgeousModuleRules : ModuleRules
         }
         return result.ToString();
     }
-    private static string ResolveVersionInclude(string line, IReadOnlyDictionary<string,long> definitions)
-    {
-        return Regex.Replace(line,@"GORGEOUS_(\d)(\d+)_SWITCH\s*\(\s*""([^""]+)""\s*,\s*""([^""]+)""\s*\)",m=>{
-            definitions.TryGetValue("ENGINE_MAJOR_VERSION",out var major);
-            definitions.TryGetValue("ENGINE_MINOR_VERSION",out var minor);
-            long requiredMajor=long.Parse(m.Groups[1].Value), requiredMinor=long.Parse(m.Groups[2].Value);
-            return "\""+m.Groups[major>requiredMajor||(major==requiredMajor&&minor>=requiredMinor)?4:3].Value+"\"";
-        });
-    }
-	private string? ExtractHeaderCandidate(string Line)
+	private static string? ExtractHeaderCandidate(string line)
 	{
-		if (!Regex.IsMatch(Line, @"^\s*#\s*include\b")) return null;
-		var match = Regex.Match(Line, "#include\\s*[<\"](?<path>[^>\"]+)[>\"]");
+		var match = FilePreprocessor.Include.Match(line);
 		if (!match.Success) return null;
-
-		var includePath = match.Groups["path"].Value;
-		var separatorIndex = includePath.LastIndexOf('/');
-		var candidate = separatorIndex >= 0 ? includePath.Substring(separatorIndex + 1) : includePath;
-		return candidate.Trim();
+		string path = match.Groups["path"].Value;
+		return path.Substring(Math.Max(path.LastIndexOf('/'), path.LastIndexOf('\\')) + 1).Trim();
 	}
 
-    private static readonly Dictionary<string,Dictionary<string,string>> HeaderMapsThisRun = new(StringComparer.OrdinalIgnoreCase);
-    private static string BuildHeaderSearchSignature(IEnumerable<string> roots)
-    {
-        var entries=new List<string>();
-        try
-        {
-            foreach(var root in roots.Where(Directory.Exists))
-            {
-                entries.Add(root+"|"+Directory.GetLastWriteTimeUtc(root).Ticks);
-                foreach(var rules in GorgeousRuleFiles.Enumerate(root,"*.Build.cs"))
-                {
-                    entries.Add(rules);
-                    var module=Path.GetDirectoryName(rules)!;
-                    foreach(var folder in new[]{"Public","Private","Classes"})
-                    {
-                        var path=Path.Combine(module,folder); if(!Directory.Exists(path))continue;
-                        entries.Add(path+"|"+Directory.GetLastWriteTimeUtc(path).Ticks);
-                        foreach(var dir in Directory.EnumerateDirectories(path,"*",SearchOption.AllDirectories))
-                            entries.Add(dir+"|"+Directory.GetLastWriteTimeUtc(dir).Ticks);
-                    }
-                }
-            }
-        }
-        catch(IOException) { return Guid.NewGuid().ToString(); }
-        catch(UnauthorizedAccessException) { return Guid.NewGuid().ToString(); }
-        entries.Sort(StringComparer.OrdinalIgnoreCase);
-        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join("\n",entries))));
-    }
-    private static bool HeaderSignatureMatches(string path,string signature)
-    {
-        try { return File.Exists(path)&&File.ReadAllText(path).Trim()==signature; }
-        catch(IOException) { return false; }
-        catch(UnauthorizedAccessException) { return false; }
-    }
-
-	private Dictionary<string, string> GetOrGenerateHeaderMap(string CachePath)
+	// One immutable inventory per set of roots for the lifetime of the UBT process.
+	// Watch discovery directories as well as header folders, including missing roots.
+	// A new module, nested header or collision must invalidate dependent modules even
+	// when their own source timestamps have not changed.
+	private sealed class HeaderIndex
 	{
-        var regenerate=ShouldForceDependencyRescan();
-        if(!regenerate && HeaderMapsThisRun.TryGetValue(CachePath,out var existing)) return existing;
-        var roots = HeaderSearchRoots();
-        var signature=BuildHeaderSearchSignature(roots);
-        var signatureFile=CachePath+".signature";
-		if (!regenerate && File.Exists(CachePath) && HeaderSignatureMatches(signatureFile,signature))
+		public string[] Roots { get; set; } = Array.Empty<string>();
+		public Dictionary<string, long> Directories { get; set; } = new();
+		public List<string> Rules { get; set; } = new();
+		public readonly Dictionary<string, string> CachePaths = new(StringComparer.OrdinalIgnoreCase);
+		// Defer parsing the engine-wide header map until a module actually needs a scan.
+		public Lazy<Dictionary<string, string>> Headers = new(() => new(StringComparer.OrdinalIgnoreCase));
+		public string MapHash { get; set; } = "";
+
+		private static HeaderIndex? Read(JsonElement data, string[] roots)
 		{
-			try
+			if (!Strings(data, "Roots").SequenceEqual(roots)) return null;
+			foreach (var pair in data.GetProperty("Directories").EnumerateObject())
+				if (Directory.GetLastWriteTimeUtc(pair.Name).Ticks != pair.Value.GetInt64()) return null;
+
+			var result = new HeaderIndex { MapHash = data.GetProperty("MapHash").GetString() ?? "" };
+			foreach (string file in Strings(data, "Rules"))
 			{
-				var mapLoaded = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-				var text = File.ReadAllText(CachePath);
-				var matches = Regex.Matches(text, "\"([^\"]+)\"\\s*:\\s*\"([^\"]+)\"");
-				foreach (Match match in matches)
-				{
-					mapLoaded[match.Groups[1].Value] = match.Groups[2].Value;
-				}
-				if (mapLoaded.Count > 0) { HeaderMapsThisRun[CachePath]=mapLoaded; return mapLoaded; }
+				if (!File.Exists(file)) return null;
+				result.RegisterModule(file);
 			}
-			catch (Exception) { }
+			return result;
 		}
 
-		var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-		foreach (string root in roots) ScanDirectoryForHeaders(root, map);
+		private void Watch(string directory) => Directories[directory] = Directory.GetLastWriteTimeUtc(directory).Ticks;
 
-		var cacheDirName = Path.GetDirectoryName(CachePath);
-		// Best-effort directory creation is performed by TryWriteAllLines.
-		
-		var output = new List<string>();
-		output.Add("{");
-		int i = 0;
-		foreach (var kvp in map)
+		private void IndexFolder(string folder, string module)
 		{
-			var comma = (i < map.Count - 1) ? "," : "";
-			output.Add($"  \"{kvp.Key}\": \"{kvp.Value}\"{comma}");
-			i++;
+			Watch(folder);
+			if (!Directory.Exists(folder)) return;
+			foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", SearchOption.AllDirectories))
+			{
+				if (entry is DirectoryInfo) Directories[entry.FullName] = entry.LastWriteTimeUtc.Ticks;
+				else if (entry.Extension.Equals(".h", StringComparison.OrdinalIgnoreCase))
+				{
+					if (!Headers.Value.TryAdd(entry.Name, module) && Headers.Value[entry.Name] != module)
+						Headers.Value[entry.Name] = "COLLISION";
+				}
+			}
 		}
-		output.Add("}");
-		TryWriteAllLines(CachePath, output);
-        TryWriteAllLines(signatureFile,new[]{signature});
-        HeaderMapsThisRun[CachePath]=map;
 
-		return map;
+		private string RegisterModule(string rules)
+		{
+			string module = Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(rules));
+			CachePaths[module] = Path.Combine(Path.GetDirectoryName(rules)!, "Intermediate", "GorgeousDepsCache.json");
+			return module;
+		}
+
+		public static HeaderIndex Load(string path, string[] roots, bool force)
+		{
+			// Module roots are deliberately tracked by their Build.cs file. Writing
+			// Intermediate next to Public and Private must not cause another full scan.
+			string metadata = path + ".signature";
+			var saved = force ? null : ReadSnapshot(metadata, data => Read(data, roots));
+			if (saved != null)
+			{
+				try
+				{
+					var bytes = File.ReadAllBytes(path);
+					if (saved.MapHash == Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)))
+					{
+						saved.Headers = new(() => new Dictionary<string, string>(
+							JsonSerializer.Deserialize<Dictionary<string, string>>(bytes)!, StringComparer.OrdinalIgnoreCase));
+						return saved;
+					}
+				}
+				catch (JsonException) { }
+				catch (IOException) { }
+				catch (UnauthorizedAccessException) { }
+			}
+
+			var index = new HeaderIndex { Roots = roots };
+			bool complete = true;
+			foreach (string root in roots)
+			{
+				try
+				{
+					foreach (string rules in GorgeousRuleFiles.Enumerate(root, "*.Build.cs", visitDirectory: index.Watch))
+					{
+						index.Rules.Add(rules);
+						string module = index.RegisterModule(rules);
+						string directory = Path.GetDirectoryName(rules)!;
+						foreach (string folder in new[] { "Public", "Private", "Classes" })
+							index.IndexFolder(Path.Combine(directory, folder), module);
+					}
+				}
+				catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+				{
+					complete = false;
+					Console.WriteLine($"[GorgeousBuildPipeline] Incomplete header scan of {root}: {ex.Message}");
+				}
+			}
+
+			// Keep the public header map format and verify the pair when reading.
+			var map = JsonSerializer.SerializeToUtf8Bytes(index.Headers.Value);
+			index.MapHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(map));
+			if (complete)
+			{
+				WriteSnapshot(path, map);
+				WriteSnapshot(metadata, JsonSerializer.SerializeToUtf8Bytes(index));
+			}
+			return index;
+		}
 	}
 
-	/// <summary>
-	/// Project-file generation uses the normal signature-validated dependency and
-	/// header-map caches. Define GORGEOUS_FORCE_DEPENDENCY_RESCAN=1 on a target,
-	/// or set the environment variable to 1, to deliberately rebuild both caches.
-	/// </summary>
+	private static readonly Dictionary<string, Lazy<HeaderIndex>> HeaderIndexes = new();
+	private static readonly Dictionary<(GorgeousPluginAvailability.TargetPlugins, bool), Lazy<HeaderIndex>> TargetIndexes = new();
+
+	private HeaderIndex GetHeaderIndex(GorgeousPluginAvailability.TargetPlugins inventory, bool force)
+	{
+		Lazy<HeaderIndex> index;
+		lock (HeaderIndexes)
+		{
+			if (!TargetIndexes.TryGetValue((inventory, force), out index!))
+			{
+				string engine = Path.GetFullPath(Target.RelativeEnginePath);
+				string project = Target.ProjectFile?.Directory.FullName ?? Path.Combine(engine, "..", "Project");
+				string path = Path.Combine(project, "Intermediate", "GorgeousHeaderMapCache.json");
+				var roots = HeaderSearchRoots(inventory).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+				string key = path + "|" + force + "|" + string.Join("|", roots);
+				if (!HeaderIndexes.TryGetValue(key, out index!))
+					HeaderIndexes[key] = index = new Lazy<HeaderIndex>(() => HeaderIndex.Load(path, roots, force));
+				TargetIndexes[(inventory, force)] = index;
+			}
+		}
+		return index.Value;
+	}
+
 	private bool ShouldForceDependencyRescan()
 	{
 		return GetDefinitionValue(Target.GlobalDefinitions, "GORGEOUS_FORCE_DEPENDENCY_RESCAN", false)
 			|| string.Equals(Environment.GetEnvironmentVariable("GORGEOUS_FORCE_DEPENDENCY_RESCAN"), "1", StringComparison.Ordinal);
 	}
-	private void ScanDirectoryForHeaders(string RootDir, Dictionary<string, string> Map)
-	{
-		if (!Directory.Exists(RootDir)) return;
-
-		try
-		{
-			// Discover module roots in one pass. The previous implementation enumerated
-			// every directory and then probed each one for a Build.cs file, which makes
-			// an explicit refresh especially expensive for engine and plugin trees.
-			foreach (var buildCsFile in GorgeousRuleFiles.Enumerate(RootDir, "*.Build.cs"))
-			{
-				var moduleDirectory = Path.GetDirectoryName(buildCsFile);
-				if (string.IsNullOrEmpty(moduleDirectory)) continue;
-
-				var moduleName = Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(buildCsFile));
-				foreach (var subdir in new[] { "Public", "Private", "Classes" })
-				{
-					var subPath = Path.Combine(moduleDirectory, subdir);
-					if (!Directory.Exists(subPath)) continue;
-
-					foreach (var header in Directory.EnumerateFiles(subPath, "*.h", SearchOption.AllDirectories))
-					{
-						var headerName = Path.GetFileName(header);
-						if (Map.TryGetValue(headerName, out var existingModule))
-						{
-							if (existingModule != moduleName && existingModule != "COLLISION")
-							{
-								Map[headerName] = "COLLISION";
-							}
-						}
-						else
-						{
-							Map[headerName] = moduleName;
-						}
-					}
-				}
-			}
-		}
-		catch (Exception ex)
-		{
-			Console.WriteLine($"[GorgeousBuildPipeline] Header-map scan failed for {RootDir}: {ex.Message}");
-		}
-	}
 
 	private sealed class DependencyCache
 	{
-		public DateTime GeneratedUtc { get; set; }
-		public List<string> PublicDependencies { get; set; } = new List<string>();
-		public List<string> PrivateDependencies { get; set; } = new List<string>();
+		public static DependencyCache? Read(JsonElement data)
+		{
+			if (data.GetProperty("SourceSignature").GetString() is not string source || source.Length == 0) return null;
+			return new DependencyCache
+			{
+				PublicDependencies = Strings(data, "PublicDependencies").ToList(),
+				PrivateDependencies = Strings(data, "PrivateDependencies").ToList(),
+				SourceSignature = source,
+				PreprocessorSignature = data.TryGetProperty("PreprocessorSignature", out var defs) ? defs.GetString() ?? "" : "",
+				ScopeSignature = data.TryGetProperty("ScopeSignature", out var scope) ? scope.GetString() ?? "" : "",
+				SkippedCycles = Strings(data, "SkippedCycles", optional: true),
+				Diagnostics = Strings(data, "Diagnostics", optional: true)
+			};
+		}
+
+		public string[] SkippedCycles { get; set; } = Array.Empty<string>();
+		public string[] Diagnostics { get; set; } = Array.Empty<string>();
+		public string ScopeSignature { get; set; } = string.Empty;
+		public List<string> PublicDependencies { get; set; } = null!;
+		public List<string> PrivateDependencies { get; set; } = null!;
 		public string SourceSignature { get; set; } = string.Empty;
 		public string PreprocessorSignature { get; set; } = string.Empty;
 	}
