@@ -22,10 +22,13 @@
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnGorgeousUpdateCheckCompleted, bool, bUpdatesAvailable);
 
+//<=================--- Forward Declarations ---=================>
+struct FGorgeousUpdatePreparation;
 class FJsonObject;
 class SProgressBar;
 class STextBlock;
 class SWindow;
+//<------------------------------------------------------------->
 
 /**
  * Subsystem responsible for communicating with the Gorgeous API
@@ -61,12 +64,31 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Gorgeous|Updates")
     void DownloadPluginUpdate(const FString& PluginName, const FString& DownloadToken);
 
-    /** Shared HTTPS downloader. The exact token/version/digest tuple must verify against a pinned release key. */
+    /**
+     * Asks Gorgeous Installer to prepare a signed update before closing the editor.
+     *
+     * @param URL The HTTPS catalog URL or one-time token endpoint.
+     * @param PluginName The local plugin to update.
+     * @param ExpectedSHA256 The digest of the final ZIP.
+     * @param Token The exact signed URL or opaque download token.
+     * @param Version The signed target version.
+     * @param SignatureEd25519 The detached signature of the release identity.
+     */
     void DownloadZipAndInstall(const FString& URL, const FString& PluginName, const FString& ExpectedSHA256, const FString& Token, const FString& Version, const FString& SignatureEd25519);
 
 private:
-    FString ActiveDownloadChecksum;
-    FHttpRequestPtr ActiveDownloadRequest;
+    // Owns the preparation process and its private staging directory until installation starts.
+    TSharedPtr<FGorgeousUpdatePreparation> ActivePreparation;
+
+    /** Cancels any pending preparation and releases the progress window. */
+    void CancelPreparation();
+
+    /**
+     * Checks installer progress on the editor thread.
+     *
+     * @return Whether this preparation should remain on the ticker.
+     */
+    bool PollPreparation();
 
     /**
      * Builds the plugin-check entry with a fresh salted ModuleCore license proof.
@@ -85,7 +107,6 @@ private:
     void OnProbeConnectionResponse(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful);
 
     void OnUpdateCheckResponse(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful);
-    void OnDownloadPluginUpdateResponse(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful, FString PluginName);
     void OnFetchSystemsCatalogResponse(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful);
 
     FString HashDirectory(const FString& DirectoryPath);
