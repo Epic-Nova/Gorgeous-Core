@@ -44,6 +44,7 @@ bool GorgeousCompiledSystemGuards::IsAvailable(FName Guard)
 #include "Helpers/Macros/GorgeousLoggingHelperMacros.h"
 #include "Helpers/Macros/GorgeousGameplayTagHelperMacros.h"
 #include "GeneralSystems/GorgeousCheatCommandAliases.h"
+#include "GeneralSystems/GorgeousExamplePacks.h"
 #include "GeneralSystems/GeneralSystemConfiguration_PDA.h"
 #include "ObjectVariables/GorgeousObjectVariableCmdletHandler.h"
 #include "ObjectVariables/GorgeousRootObjectVariable.h"
@@ -79,6 +80,7 @@ void FGorgeousCoreRuntimeModule::GorgeousStartupModule()
 
 	UGorgeousObjectVariableCmdletHandler::RegisterConsoleCommands();
 	FGorgeousCheatCommandAliases::RegisterConsoleCommands();
+	GorgeousExamplePacks::Register();
 
 	// Register a world-cleanup hook that removes all registry entries belonging to a dying world
 	// from the immortal Root OV registries. This MUST fire before UEditorEngine::CheckForWorldGCLeaks
@@ -101,6 +103,7 @@ void FGorgeousCoreRuntimeModule::GorgeousShutdownModule()
 {
 	GT_W_LOG("GT.Core.Lifecycle", TEXT("FGorgeousCoreRuntimeModule has shut down!"));
 
+	GorgeousExamplePacks::Unregister();
 	FWorldDelegates::OnWorldCleanup.Remove(WorldCleanupHandle);
 	WorldCleanupHandle.Reset();
 	// IModularFeature is a non-virtual empty base; recover the allocation before deleting.
