@@ -743,15 +743,14 @@ public abstract class GorgeousModuleRules : ModuleRules
 		catch (UnauthorizedAccessException) { }
 	}
 
-	// The common project-generation path only reads caches. Parse the few known
-	// fields directly so that a cache hit needs no serializer type discovery.
+	// UBT's rules compiler lacks the System.Memory reference required to resolve
+	// JsonDocument.Parse overloads. Read just the DOM and keep typed cache parsing local.
 	private static T? ReadSnapshot<T>(string path, Func<JsonElement, T?> read) where T : class
 	{
 		if (!File.Exists(path)) return null;
 		try
 		{
-			using var json = JsonDocument.Parse(File.ReadAllBytes(path));
-			return read(json.RootElement);
+			return read(JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(path)));
 		}
 		catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException
 			or KeyNotFoundException or InvalidOperationException or FormatException) { return null; }
@@ -1331,7 +1330,8 @@ public abstract class GorgeousModuleRules : ModuleRules
 			if (!Directory.Exists(folder)) return;
 			foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", SearchOption.AllDirectories))
 			{
-				if (entry is DirectoryInfo) Directories[entry.FullName] = entry.LastWriteTimeUtc.Ticks;
+				// Enumeration can return a cached NTFS timestamp. Use the same query as Read.
+				if (entry is DirectoryInfo) Watch(entry.FullName);
 				else if (entry.Extension.Equals(".h", StringComparison.OrdinalIgnoreCase))
 				{
 					if (!Headers.Value.TryAdd(entry.Name, module) && Headers.Value[entry.Name] != module)
